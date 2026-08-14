@@ -1,0 +1,12 @@
+config.json
+app.log
+downloads/
+queue.json
+browser-profile/
+goodreads-profile/
+goodreads.json
+*.part
+__pycache__/
+build/
+dist/
+*.spec

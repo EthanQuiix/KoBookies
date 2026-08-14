@@ -1,0 +1,3176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shelfwright</title>
+<style>
+  :root {
+    --bg: #f6f6f4; --panel: #fff; --ink: #1b1b1a; --muted: #6b6b68;
+    --line: #e3e3df; --accent: #2563eb; --ok: #15803d; --bad: #b91c1c;
+    --warn: #a16207;
+    --chip: #efefec; --shadow: 0 1px 2px rgba(0,0,0,.06), 0 4px 12px rgba(0,0,0,.04);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #16161a; --panel: #1e1e23; --ink: #e8e8e6; --muted: #9a9a97;
+      --line: #2e2e35; --accent: #7aa2f7; --ok: #4ade80; --bad: #f87171;
+      --warn: #fbbf24;
+      --chip: #2a2a31; --shadow: 0 1px 2px rgba(0,0,0,.4);
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.45 ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 20px 16px 60px; }
+
+  /* results on the left, queue + downloads parked on the right */
+  .cols { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 22px; }
+  .col-main { min-width: 0; }
+  .col-side {
+    min-width: 0;
+    margin-top: 35px;   /* clear the tab strip, so it lines up with the search box */
+    position: sticky; top: 16px; align-self: start;      /* start, or it stretches */
+    /* No scrollbar of its own. Capping it at the viewport assumed it was stuck
+       to the top, but until the page scrolls it sits lower down, so its bottom
+       fell off the screen and scrolling inside could not reach what was already
+       outside the window. It grows to its content instead and the page scrolls,
+       which is also the one scrollbar rather than four. The queue keeps this
+       honest by showing six and offering the rest. */
+    padding-right: 4px;
+  }
+  .col-side::-webkit-scrollbar { width: 9px; }
+  .col-side::-webkit-scrollbar-thumb {
+    background: var(--line); border-radius: 99px;
+    border: 3px solid var(--panel-bg-behind, transparent); background-clip: padding-box;
+  }
+  .col-side::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+
+  /* one column on narrow screens - a sticky sidebar there would eat the view */
+  @media (max-width: 900px) {
+    .cols { grid-template-columns: minmax(0, 1fr); }
+    .col-side {
+      position: static; max-height: none; overflow: visible;
+      padding-right: 0; margin-top: 0;
+    }
+  }
+
+  /* an attribute must beat a display rule, or [hidden] elements stay visible */
+  [hidden] { display: none !important; }
+
+  header {
+    display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap;
+    padding-bottom: 14px; margin-bottom: 20px;
+    border-bottom: 1px solid var(--line);
+  }
+  h1 {
+    font-size: 17px; margin: 0; letter-spacing: -.01em; font-weight: 650;
+    display: flex; align-items: center; gap: 8px;
+  }
+  h1::before { content: "📚"; font-size: 18px; }
+  .grow { flex: 1; }
+
+  /* connection state and quota as quiet pills, not loose text */
+  .pill {
+    display: inline-flex; align-items: center; gap: 7px;
+    background: var(--chip); border-radius: 999px;
+    padding: 4px 12px 4px 10px; font-size: 12.5px; color: var(--muted);
+    max-width: 100%; min-width: 0;
+  }
+  .devpill {
+    background: color-mix(in srgb, var(--warn) 22%, transparent);
+    color: var(--warn); font-weight: 700; letter-spacing: .04em;
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex: none; }
+  .dot.on { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent); }
+  .dot.off { background: var(--bad); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 22%, transparent); }
+  #statusText { max-width: 44ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  header button { font-size: 13px; padding: 6px 12px; }
+
+  button, input, select {
+    font: inherit; color: var(--ink); background: var(--panel);
+    border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px;
+  }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: #fff; border-color: transparent; font-weight: 600; }
+  button.primary:hover { filter: brightness(1.08); }
+  button.ghost { background: transparent; }
+  button:disabled { opacity: .5; cursor: default; }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
+  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+
+  /* ---- settings as a real modal ---- */
+  .backdrop {
+    position: fixed; inset: 0; z-index: 70; display: none;
+    align-items: flex-start; justify-content: center;
+    background: rgba(0,0,0,.45); padding: 6vh 16px 16px; overflow-y: auto;
+  }
+  .backdrop.open { display: flex; }
+  .modal {
+    width: 100%; max-width: 640px; padding: 18px 20px 20px;
+    animation: modalin .18s ease-out;
+  }
+  @keyframes modalin { from { opacity: 0; transform: translateY(-12px); } }
+  .modal-head { display: flex; align-items: center; margin: -4px 0 14px; }
+  .modal-head h2 { font-size: 16px; margin: 0; flex: 1; }
+  .modal-head .x { border: none; font-size: 15px; padding: 2px 8px; color: var(--muted); }
+  .modal-head .x:hover { color: var(--ink); }
+  .modal input:not([type=checkbox]) { width: 100%; }
+  /* each section is its own panel, so they read as distinct blocks */
+  .group {
+    background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
+    padding: 14px; margin-bottom: 12px;
+  }
+  .group h3 {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 13px; letter-spacing: 0; color: var(--ink); font-weight: 650;
+    margin: 0 0 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line);
+  }
+  .group .gi { font-size: 14px; }
+  .group .hint { margin: 6px 0 0; line-height: 1.5; }
+  .group > label + .hint { margin-bottom: 8px; }
+  .tight { margin: 0 0 10px; padding-left: 20px; font-size: 13px; line-height: 1.7; color: var(--muted); }
+  .tight strong, .tight em { color: var(--ink); font-style: normal; }
+  .libhead { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .crumbs {
+    display: flex; align-items: center; gap: 2px; flex-wrap: wrap;
+    font-size: 13px; margin-bottom: 10px; min-height: 26px;
+  }
+  .crumbs button {
+    border: none; background: none; color: var(--accent); padding: 3px 6px;
+    border-radius: 6px; font-size: 13px; cursor: pointer;
+  }
+  .crumbs button:hover { background: var(--chip); }
+  .crumbs .sep { color: var(--muted); }
+  .crumbs .here { padding: 3px 6px; font-weight: 600; }
+  .libbook {
+    display: flex; align-items: center; gap: 10px; padding: 7px 10px;
+    margin: 0 0 4px 12px; background: var(--bg); border: 1px solid var(--line);
+    border-radius: 8px; font-size: 13px;
+  }
+  .libbook .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .libbook .x { border: none; background: none; color: var(--muted); padding: 0 4px; }
+  .libbook .x:hover { color: var(--bad); }
+  .libbook .get {
+    border: none; background: none; color: var(--muted); padding: 0 4px;
+    font-size: 14px; cursor: pointer;
+  }
+  .libbook .get:hover { color: var(--accent); }
+  .libbook .get:disabled { opacity: .45; cursor: default; }
+  .modal.narrow { max-width: 460px; }
+  .movelist { max-height: 46vh; overflow-y: auto; }
+  .movelist button {
+    display: block; width: 100%; text-align: left; border: none;
+    background: none; padding: 8px 10px; border-radius: 8px; font-size: 13px;
+  }
+  .movelist button:hover:not(:disabled) { background: var(--chip); }
+  .movelist button:disabled { opacity: .45; cursor: default; }
+  button.danger { color: var(--bad); }
+  button.danger:hover:not(:disabled) { border-color: var(--bad); }
+  .movelist button.danger { color: var(--bad); }
+  .movelist button.danger:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--bad) 12%, transparent);
+  }
+  .movelist .depth { color: var(--muted); }
+  .libbook .mv {
+    border: none; background: none; color: var(--muted); padding: 0 4px;
+    font-size: 14px; cursor: pointer;
+  }
+  .libbook .mv:hover { color: var(--accent); }
+  .synclist {
+    max-height: 34vh; overflow-y: auto; overscroll-behavior: contain;
+    padding-right: 4px;
+    /* the default bar is stark white on a dark panel - this is the same quiet
+       one the rest of the app uses */
+    scrollbar-width: thin; scrollbar-color: var(--line) transparent;
+  }
+  .synclist::-webkit-scrollbar { width: 8px; }
+  .synclist::-webkit-scrollbar-track { background: transparent; }
+  .synclist::-webkit-scrollbar-thumb {
+    background: var(--line); border-radius: 4px;
+  }
+  .synclist::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+
+  /* how far the whole sync has got, rather than book by book */
+  .syncbar { margin: 2px 0 16px; }
+  .syncbar .track {
+    height: 7px; background: var(--bg); border: 1px solid var(--line);
+    border-radius: 99px; overflow: hidden;
+  }
+  .syncbar .fill {
+    height: 100%; width: 0; border-radius: 99px; background: var(--ok);
+    transition: width .3s ease;
+  }
+  .syncbar .said {
+    display: flex; justify-content: space-between; gap: 12px;
+    margin-top: 6px; font-size: 12px; color: var(--muted);
+  }
+  .syncrow {
+    display: flex; align-items: center; gap: 10px; padding: 7px 2px;
+    border-bottom: 1px solid var(--line); font-size: 13px;
+  }
+  .syncrow:last-child { border-bottom: none; }
+  .syncrow input[type=checkbox] { flex: none; }
+  .syncrow .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .syncrow .where { color: var(--muted); font-size: 11.5px; }
+  .syncrow .state { font-size: 11.5px; color: var(--muted); min-width: 66px; text-align: right; }
+  .syncrow.done .state { color: var(--ok); }
+  /* the per-book Goodreads button, alongside move/download/delete */
+  .libbook .gr {
+    flex: none; border: none; background: none; cursor: pointer; padding: 2px 4px;
+    font-size: 14px; opacity: .55; border-radius: 6px; line-height: 1;
+  }
+  .libbook .gr:hover { opacity: 1; background: var(--hover); }
+  /* the dialog's status line, while it is off talking to Goodreads */
+  #grBookWhat .spinner { vertical-align: -2px; margin-right: 6px; }
+  .stars { display: flex; gap: 4px; align-items: center; margin-top: 6px; }
+  .stars button {
+    border: none; background: none; cursor: pointer; padding: 0 2px;
+    font-size: 24px; line-height: 1; color: var(--accent);
+  }
+  .stars button.on { text-shadow: 0 0 1px currentColor; }
+  .stars .hint { margin: 0 0 0 8px; }
+  /* a Goodreads row carries two dates you can correct, so it wraps rather than
+     squeezing the title down to nothing */
+  .grrow { flex-wrap: wrap; }
+  .grrow .doing { color: var(--accent); font-size: 11.5px; }
+  .grrow .dates { display: flex; gap: 8px; align-items: center;
+                  width: 100%; padding: 4px 0 2px 26px; }
+  .grrow .dates label { font-size: 11px; color: var(--muted); display: flex;
+                        gap: 5px; align-items: center; }
+  .grrow .dates input {
+    font: inherit; font-size: 11.5px; padding: 3px 6px; color: var(--ink);
+    background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
+  }
+  .grrow .cand { width: 100%; padding: 4px 0 2px 26px; }
+  .grrow .cand select { max-width: 100%; font-size: 12px; }
+  .grrow.err .state { color: var(--bad); }
+  .syncrow.error .state { color: var(--bad); }
+  /* reading status, from KOReader's own sidecars - only KOReader records these */
+  .chip.st { font-variant-numeric: tabular-nums; }
+  button.chip.st { border: 1px solid transparent; cursor: pointer; font: inherit;
+                   font-size: 11.5px; padding: 3px 9px; }
+  button.chip.st:hover { border-color: currentColor; }
+  .chip.st-finished { color: var(--ok); background: color-mix(in srgb, var(--ok) 13%, transparent); }
+  .chip.st-reading  { color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, transparent); }
+  .chip.st-abandoned{ color: var(--warn); background: color-mix(in srgb, var(--warn) 15%, transparent); }
+  .chip.st-unread   { color: var(--muted); }
+  .tally { display: inline-flex; gap: 7px; align-items: center; white-space: nowrap; }
+  .tally b { font-weight: 600; }
+  .tally .f { color: var(--ok); }
+  .tally .r { color: var(--accent); }
+  .tally .u { color: var(--muted); }
+  .libfolder { cursor: pointer; }
+  .libfolder:hover { border-color: var(--accent); }
+  .libfolder .nm { font-weight: 600; }
+  .job.uploading .bar > i { background: var(--accent); }
+
+  .connrow { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+  .connrow button { font-size: 12.5px; padding: 5px 11px; }
+
+  /* the AI option was a checkbox lost in a wall of text - now a real switch */
+  .toggle {
+    display: flex; gap: 12px; align-items: flex-start; cursor: pointer;
+    margin: 0 0 12px; padding: 0;
+  }
+  .toggle input { position: absolute; opacity: 0; width: 0; height: 0; }
+  .toggle .tg {
+    flex: none; width: 38px; height: 22px; border-radius: 99px; margin-top: 1px;
+    background: var(--line); position: relative; transition: background .15s;
+  }
+  .toggle .tg::after {
+    content: ""; position: absolute; top: 3px; left: 3px;
+    width: 16px; height: 16px; border-radius: 50%; background: var(--panel);
+    box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: transform .15s;
+  }
+  .toggle input:checked + .tg { background: var(--accent); }
+  .toggle input:checked + .tg::after { transform: translateX(16px); }
+  .toggle input:focus-visible + .tg { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .tgtext { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .tgtext strong { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+  .tgtext em { font-size: 12px; color: var(--muted); font-style: normal; line-height: 1.45; }
+  #aiFields { padding-left: 50px; }
+  #aiFields[aria-disabled="true"] { opacity: .45; pointer-events: none; }
+  @media (max-width: 560px) { #aiFields { padding-left: 0; } }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .withbtn { display: flex; gap: 8px; }
+  .withbtn input { flex: 1; min-width: 0; }
+  .withbtn button { white-space: nowrap; }
+  .tag {
+    font-size: 10px; letter-spacing: .04em; padding: 1px 6px; border-radius: 999px;
+    background: var(--chip); color: var(--muted); text-transform: none; margin-left: 4px;
+  }
+  /* ---- first-run walkthrough ---- */
+  .tut { max-width: 560px; }
+  .tutof { font-size: 12px; color: var(--muted); margin-right: 10px; }
+  .tutstep h4 { font-size: 16px; margin: 16px 0 8px; font-weight: 650; }
+  .tutstep p { margin: 0 0 10px; font-size: 14px; line-height: 1.55; }
+  .tutstep ol { margin: 0 0 10px; padding-left: 20px; font-size: 14px; line-height: 1.7; }
+  .tutstep .tutnote {
+    background: var(--chip); border-radius: 8px; padding: 9px 12px;
+    font-size: 13px; color: var(--muted); margin-top: 14px;
+  }
+  /* the illustrations are built from the app's own styles, so they always
+     match what the person is about to see */
+  .shot {
+    background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
+    padding: 14px; pointer-events: none; user-select: none;
+  }
+  .shot input, .shot .search input { width: 100%; }
+  .shot .search { display: flex; gap: 8px; }
+  .shot-hero { font-size: 44px; text-align: center; padding: 22px; }
+  .shot-names { font-family: ui-monospace, Consolas, monospace; font-size: 12px; text-align: center; }
+  .shot-names .was { color: var(--muted); text-decoration: line-through; }
+  .shot-names .arr { color: var(--muted); margin: 6px 0; }
+  .shot-names .now { color: var(--ok); font-weight: 600; }
+  .tutfoot { display: flex; align-items: center; gap: 8px; margin-top: 20px; }
+  .dots { display: flex; gap: 6px; }
+  .dots i {
+    width: 7px; height: 7px; border-radius: 50%; background: var(--line);
+    display: block; transition: background .15s;
+  }
+  .dots i.on { background: var(--accent); }
+
+  #modalMsg:not(:empty) { margin-bottom: 12px; }
+  #modalMsg .msg { margin-bottom: 0; }
+  .modal-foot { display: flex; align-items: center; gap: 12px; }
+  .modal-foot .hint { margin: 0; flex: 1; }
+  @media (max-width: 560px) { .grid2 { grid-template-columns: 1fr; } }
+
+  /* ---- single search / list of titles ---- */
+  .modes { display: flex; gap: 4px; margin-bottom: -1px; }
+  .mode {
+    border-bottom-left-radius: 0; border-bottom-right-radius: 0;
+    font-size: 13.5px; font-weight: 600; color: var(--muted);
+    background: transparent; border-color: transparent;
+  }
+  .mode:hover { color: var(--ink); border-color: transparent; }
+  .mode.on {
+    color: var(--ink); background: var(--panel);
+    border-color: var(--line); border-bottom-color: var(--panel);
+  }
+  .panel { padding: 14px; margin-bottom: 16px; border-top-left-radius: 0; }
+
+  form.search { display: flex; gap: 8px; flex-wrap: wrap; }
+  form.search input[name=q] { flex: 1; min-width: 240px; }
+
+  /* dropdowns: label above, room to breathe, and space for the chevron */
+  .filters { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 12px; }
+  /* where a book ends up matters more than how it is sorted, and it is easy to
+     forget it is set to the cloud - so it sits on its own line, and says what
+     it will do rather than making you work it out from three words */
+  .destbar {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    margin-top: 14px; padding: 10px 12px; border-radius: 10px;
+    background: var(--chip); border: 1px solid var(--line);
+  }
+  .destbar .dlabel { font-size: 12.5px; font-weight: 650; color: var(--ink); }
+  .destbar select {
+    min-width: 190px; padding: 7px 32px 7px 11px; line-height: 1.3;
+    background-color: var(--panel);
+    appearance: none; background-repeat: no-repeat;
+    background-position: right 11px center; background-size: 9px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='6'%3E%3Cpath d='M0 0h9L4.5 6z' fill='%236b6b68'/%3E%3C/svg%3E");
+  }
+  .destbar .dnote { font-size: 12.5px; color: var(--muted); }
+  /* anything other than "this computer" is worth noticing at a glance */
+  .destbar.cloud {
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+    border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+  .destbar.cloud .dnote { color: var(--accent); }
+  .fld { display: flex; flex-direction: column; gap: 4px; margin: 0; }
+  .fld > span { font-size: 12px; color: var(--muted); }
+  .fld select {
+    min-width: 150px; padding: 7px 32px 7px 11px; line-height: 1.3;
+    appearance: none; background-repeat: no-repeat;
+    background-position: right 11px center; background-size: 9px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='6'%3E%3Cpath d='M0 0h9L4.5 6z' fill='%236b6b68'/%3E%3C/svg%3E");
+  }
+  @media (prefers-color-scheme: dark) {
+    .fld select, .destbar select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='6'%3E%3Cpath d='M0 0h9L4.5 6z' fill='%239a9a97'/%3E%3C/svg%3E"); }
+  }
+
+  .qnum { font-weight: 650; color: var(--ink); }
+  .qnum.out { color: var(--bad); }
+  button.qref { border: none; padding: 1px 5px; font-size: 12px; color: var(--muted); }
+  button.qref:hover { color: var(--accent); }
+
+  .results-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .results-head .hint { margin: 0; flex: 1; }
+  .results-head button { font-size: 12px; padding: 3px 10px; }
+
+  .note.needsyou {
+    color: var(--warn); background: color-mix(in srgb, var(--warn) 13%, transparent);
+    border-radius: 8px; padding: 6px 9px; margin-top: 6px;
+  }
+  .spinner {
+    display: inline-block; width: 13px; height: 13px; vertical-align: -2px;
+    border: 2px solid currentColor; border-right-color: transparent;
+    border-radius: 50%; animation: spin .7s linear infinite; opacity: .8;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .empty .spinner { margin-right: 9px; }
+  /* waiting for results is the one empty state worth centring: there is nothing
+     above it to line up with, and left-aligned it reads as a stray line of text */
+  .empty.working {
+    display: flex; align-items: center; justify-content: center;
+    padding: 64px 2px 48px; font-size: 14.5px;
+  }
+  .msg { padding: 10px 12px; border-radius: 8px; margin-bottom: 14px; font-size: 14px; }
+  .msg.err { background: color-mix(in srgb, var(--bad) 12%, transparent); color: var(--bad); }
+  .msg.info { background: var(--chip); color: var(--muted); }
+
+  .result { display: flex; gap: 14px; padding: 14px; margin-bottom: 10px; }
+  .cover {
+    width: 76px; height: 114px; flex: none; border-radius: 6px; object-fit: cover;
+    background: var(--chip); box-shadow: var(--shadow);
+  }
+  .cover.ph { display: flex; align-items: center; justify-content: center; font-size: 26px; }
+  .body { min-width: 0; flex: 1; }
+  .title { font-weight: 650; font-size: 16px; line-height: 1.25; margin: 0 0 3px; }
+  .title a { color: inherit; text-decoration: none; }
+  .title a:hover { color: var(--accent); }
+  .author { color: var(--muted); font-size: 13.5px; margin-bottom: 7px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+  .chip {
+    background: var(--chip); border-radius: 999px; padding: 2px 9px;
+    font-size: 12px; color: var(--muted); white-space: nowrap;
+  }
+  /* A colour per format, so a shelf of results can be read at a glance without
+     stopping to spell out each pill. The colour carries the text and a wash of
+     the same hue behind it, which stays legible on either theme - a solid fill
+     would need a second set of foreground colours to match. */
+  .chip.ext {
+    font-weight: 700; letter-spacing: .03em; color: var(--ink);
+    border-color: transparent;
+  }
+  .chip.ext-epub  { color: #4a9d5f; background: rgba(74, 157, 95, .16); }
+  .chip.ext-pdf   { color: #cf5a5a; background: rgba(207, 90, 90, .16); }
+  .chip.ext-mobi  { color: #c08a3e; background: rgba(192, 138, 62, .16); }
+  .chip.ext-azw3,
+  .chip.ext-azw   { color: #b3763a; background: rgba(179, 118, 58, .16); }
+  .chip.ext-djvu  { color: #7a72c9; background: rgba(122, 114, 201, .16); }
+  .chip.ext-fb2   { color: #4f92c4; background: rgba(79, 146, 196, .16); }
+  .chip.ext-cbz,
+  .chip.ext-cbr   { color: #b565a7; background: rgba(181, 101, 167, .16); }
+  .chip.ext-txt   { color: #7d8590; background: rgba(125, 133, 144, .18); }
+  .chip.dl {
+    font-weight: 650; color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 13%, transparent);
+  }
+  .chip.none { font-style: italic; opacity: .7; }
+  .chip.got {
+    color: var(--ok); font-weight: 600;
+    background: color-mix(in srgb, var(--ok) 15%, transparent);
+  }
+  .blurb {
+    color: var(--muted); font-size: 13px; margin-bottom: 9px;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .md5 { font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; color: var(--muted); cursor: pointer; }
+  .md5:hover { color: var(--accent); }
+
+  .jobs { margin-top: 26px; }
+  /* A long queue used to grow without limit and shove Downloads off the bottom.
+     Giving each list its own scrollbar fixed that but left four bars nested
+     inside one another, which is worse. So the queue simply shows a few and
+     says how many more there are - the sidebar keeps its single scrollbar. */
+  /* ---- Settings, split into tabs ---- */
+  .settabs {
+    display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 16px;
+    border-bottom: 1px solid var(--line); padding-bottom: 10px;
+  }
+  .settab {
+    border: 1px solid transparent; background: none; color: var(--muted);
+    font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+    padding: 7px 12px; border-radius: 9px; white-space: nowrap;
+  }
+  .settab:hover { color: var(--ink); background: var(--hover); }
+  .settab.on {
+    color: var(--ink); background: var(--panel); border-color: var(--line);
+  }
+  /* one pane at a time; the sections keep their own styling */
+  .modal section.group[data-pane] { margin-top: 0; }
+  .modal section.group[hidden] { display: none !important; }
+
+  /* what a setting actually does, under the control rather than in a tooltip */
+  .why {
+    color: var(--muted); font-size: 12px; line-height: 1.55;
+    margin: 6px 0 0; max-width: 62ch;
+  }
+  .why strong { color: var(--ink); font-weight: 600; }
+  .why + .why { margin-top: 4px; }
+
+  /* ---- a collection that has not been set up yet ---- */
+  .setup {
+    display: flex; flex-direction: column; align-items: center; gap: 10px;
+    text-align: center; padding: 46px 24px; color: var(--muted);
+  }
+  .setup .big { font-size: 34px; line-height: 1; opacity: .85; }
+  .setup h3 { margin: 0; font-size: 15px; color: var(--ink); font-weight: 650; }
+  .setup p { margin: 0; font-size: 13px; max-width: 46ch; line-height: 1.6; }
+  .setup .row { display: flex; gap: 8px; margin-top: 4px; }
+  .setup.trouble .big { color: var(--bad); }
+
+  /* ---- toolbar on the collection tabs ---- */
+  .libhead {
+    display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+    margin-bottom: 12px;
+  }
+  .libhead .ghost {
+    display: inline-flex; align-items: center; gap: 6px;
+    border: 1px solid var(--line); background: var(--panel); color: var(--muted);
+    padding: 7px 13px; border-radius: 10px; font-size: 12.5px; font-weight: 600;
+    line-height: 1; transition: color .12s, border-color .12s, background .12s;
+  }
+  .libhead .ghost:hover:not(:disabled) {
+    color: var(--ink); background: var(--hover); border-color: var(--muted);
+  }
+  .libhead .ghost:active:not(:disabled) { transform: translateY(1px); }
+  /* the one that makes something new leads; the rest are quieter */
+  .libhead .ghost:first-of-type { color: var(--accent); border-color: var(--accent); }
+  .libhead .ghost:first-of-type:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+  }
+  .libhead .ghost:disabled { opacity: .38; cursor: default; }
+
+  /* ---- inside a settings pane ---- */
+  .modal section.group[data-pane] > .hint:first-of-type { margin-top: 0; }
+  .modal section.group[data-pane] h3 {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 15px; margin: 0 0 10px;
+  }
+  /* Field labels only. A switch is a <label> too, wrapping its checkbox, its
+     slider and its explanation - styling every label as a caption laid those
+     out on top of one another and greyed the wording. */
+  .modal section.group[data-pane] label:not(.toggle):not(.fld) {
+    display: block; font-size: 12.5px; font-weight: 600; color: var(--muted);
+    margin: 0 0 5px;
+  }
+  .modal section.group[data-pane] input[type=text],
+  .modal section.group[data-pane] input:not([type]),
+  .modal section.group[data-pane] input[type=password],
+  .modal section.group[data-pane] input[type=number] {
+    width: 100%; box-sizing: border-box; padding: 9px 11px;
+    background: var(--bg); color: var(--ink);
+    border: 1px solid var(--line); border-radius: 9px; font: inherit; font-size: 13px;
+  }
+  .modal section.group[data-pane] input:focus {
+    outline: none; border-color: var(--accent);
+  }
+  .modal section.group[data-pane] .grid2 { gap: 12px; margin-bottom: 12px; }
+  .modal section.group[data-pane] .withbtn { margin-top: 12px; }
+  .modal .connrow { margin-bottom: 12px; }
+
+  /* Downloads keep to about six rows and scroll within themselves. The sidebar
+     itself no longer scrolls, so this is the only bar in that column - the
+     nesting that made four of them is gone. */
+  #jobs {
+    /* six rows: a finished one is about 82px tall with its margin */
+    max-height: 492px; overflow-y: auto; overscroll-behavior: contain;
+    scrollbar-width: thin; scrollbar-color: var(--line) transparent;
+    scroll-behavior: smooth;
+  }
+  #jobs::-webkit-scrollbar { width: 8px; }
+  #jobs::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
+  #jobs > :last-child { margin-bottom: 2px; }
+
+  /* the "still searching" note in the results header */
+  .searching {
+    display: inline-flex; align-items: center; gap: 7px; margin: 0;
+    color: var(--accent); font-size: 12.5px; font-weight: 600;
+  }
+
+  .moreRow {
+    display: flex; justify-content: center; padding: 4px 0 2px;
+  }
+  .moreRow button {
+    border: none; background: none; color: var(--muted); cursor: pointer;
+    font: inherit; font-size: 12.5px; padding: 4px 10px; border-radius: 7px;
+  }
+  .moreRow button:hover { color: var(--ink); background: var(--hover); }
+  .jobs h2 { font-size: 14px; color: var(--muted); font-weight: 600; margin: 0 0 8px; }
+
+  /* sidebar versions: tighter, card-backed, first one flush with the tabs */
+  .col-side .jobs {
+    margin: 0 0 14px; padding: 12px 13px 13px;
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 12px; box-shadow: var(--shadow);
+  }
+  .col-side .jobs h2 {
+    font-size: 12px; text-transform: uppercase; letter-spacing: .05em;
+    margin: 0 0 10px; padding-bottom: 8px; border-bottom: 1px solid var(--line);
+  }
+  .col-side .jobs h2 button { font-size: 11px; padding: 2px 8px; }
+  .col-side .job, .col-side .qitem {
+    padding: 9px 10px; margin-bottom: 6px; background: var(--bg);
+  }
+  .col-side .job .name, .col-side .qitem .name { font-size: 13px; }
+  .col-side .job .num { font-size: 11.5px; }
+  .col-side .job .top { flex-wrap: wrap; }
+  .col-side .empty { font-size: 13px; padding: 4px 2px; }
+  .col-side .qitem .chip { display: none; }        /* no room; the name is what matters */
+  button.wide { width: 100%; margin-bottom: 10px; font-size: 13px; padding: 6px 10px; }
+  .job { padding: 12px 14px 13px; margin-bottom: 9px; }
+  .job .top { display: flex; gap: 10px; align-items: baseline; }
+  .job .name {
+    flex: 1; min-width: 0; font-weight: 600; font-size: 14px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  /* only ever a short figure - anything wordy goes on the line below, where it
+     has the full width and can wrap instead of being cut off */
+  .job .num { flex: none; color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+  .bar { height: 5px; border-radius: 99px; background: var(--chip); margin-top: 8px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .3s; }
+  .bar.indeterminate > i { width: 35%; animation: slide 1.1s infinite ease-in-out; }
+  @keyframes slide { 0% { margin-left: -35%; } 100% { margin-left: 100%; } }
+  .job.done .bar > i { background: var(--ok); }
+  .job.error .bar > i { background: var(--bad); width: 100%; }
+  .job .note {
+    font-size: 12.5px; color: var(--muted); margin-top: 7px;
+    line-height: 1.45; overflow-wrap: anywhere;
+  }
+  .job .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .job .actions button { font-size: 12.5px; padding: 5px 11px; }
+  .job.error .note { color: var(--bad); }
+  .job.skipped .bar > i { background: var(--muted); width: 100%; }
+  .job.skipped .note { color: var(--muted); }
+  button.retry { font-size: 11.5px; padding: 3px 9px; margin-top: 8px; }
+  .empty { color: var(--muted); font-size: 14px; padding: 8px 2px; }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 10px; }
+  /* Under the title, so it is read. Quiet colours and no border of its own,
+     so that being read once does not mean being in the way every day after. */
+  .buyem {
+    display: flex; gap: 10px; align-items: flex-start;
+    margin: -6px 0 20px; padding: 11px 14px;
+    background: var(--chip); border-radius: 10px;
+    color: var(--muted); font-size: 13px; line-height: 1.55;
+  }
+  .buyem strong { color: var(--ink); font-weight: 600; }
+  .buyem-icon { font-size: 15px; line-height: 1.4; }
+  .jobs h2 { display: flex; align-items: center; gap: 8px; }
+  .qitem { display: flex; align-items: center; gap: 10px; padding: 9px 12px; margin-bottom: 6px; }
+  .qitem .name { flex: 1; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .qitem .x { border: none; background: none; color: var(--muted); font-size: 16px; padding: 0 4px; }
+  .qitem .x:hover { color: var(--bad); }
+  .qnote {
+    font-size: 12px; color: var(--muted); background: var(--bg);
+    border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; line-height: 1.45;
+  }
+  .qnote.warn { color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, transparent); }
+
+  .toasts {
+    position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 60;
+    display: flex; flex-direction: column; gap: 8px; align-items: center;
+    pointer-events: none;   /* sits over the header, must not swallow clicks */
+  }
+  .toast {
+    background: var(--panel); color: var(--ink); font-size: 14px;
+    border: 1px solid var(--line); border-left: 3px solid var(--ok);
+    border-radius: 10px; padding: 11px 15px; box-shadow: var(--shadow);
+    animation: toastin .22s ease-out; max-width: 380px;
+  }
+  .toast.err { border-left-color: var(--bad); }
+  .toast.out { opacity: 0; transform: translateY(-6px); transition: all .3s ease-in; }
+  @keyframes toastin { from { opacity: 0; transform: translateY(-10px); } }
+
+  form.search.locked { opacity: .55; }
+
+  #panelList[aria-disabled="true"], #panelOne[aria-disabled="true"] { opacity: .55; }
+  #panelList textarea {
+    width: 100%; font: 13.5px/1.5 ui-monospace, Consolas, monospace; resize: vertical;
+    color: var(--ink); background: var(--bg); border: 1px solid var(--line);
+    border-radius: 8px; padding: 8px 10px; margin-bottom: 10px;
+  }
+  label.inline { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; }
+  .batch-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1>Shelfwright</h1>
+    <span class="pill">
+      <span class="dot" id="dot"></span>
+      <span id="statusText">…</span>
+    </span>
+    <span class="grow"></span>
+    <span class="pill devpill" id="devPill" hidden>🛠 DEV</span>
+    <span class="pill" id="quota" hidden></span>
+    <button class="ghost" id="revealBtn">📂 Open download folder</button>
+    <button class="ghost" id="settingsBtn">⚙ Settings</button>
+  </header>
+
+  <!--
+    Directly under the title, where it is read once and then lived with.
+    Deliberately not a dialog, not a toast and not dismissible: a thing you have
+    to close is a thing that has interrupted you, and this is worth saying
+    without nagging anyone about it.
+  -->
+  <p class="buyem">
+    <span class="buyem-icon" aria-hidden="true">📚</span>
+    <span><strong>Buy the books you love.</strong> A book is a year of somebody's life,
+    sometimes five, and most authors only get to write the next one if the last one
+    sold. An archive keeps books alive after the fact - it does not pay anyone to
+    write them.</span>
+  </p>
+
+  <div class="backdrop" id="settings">
+   <div class="card modal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="modal-head">
+      <h2 id="settingsTitle">⚙ Settings</h2>
+      <button class="ghost x" id="settingsClose" title="Close">✕</button>
+    </div>
+    <div class="settabs" role="tablist">
+      <button class="settab" role="tab" data-tab="account">🔑 Account</button>
+      <button class="settab" role="tab" data-tab="downloads">📁 Downloads</button>
+      <button class="settab" role="tab" data-tab="naming">✨ Names</button>
+      <button class="settab" role="tab" data-tab="library">☁ Library</button>
+      <button class="settab" role="tab" data-tab="koreader">📱 KOReader</button>
+      <button class="settab" role="tab" data-tab="advanced">🛠 Advanced</button>
+    </div>
+    <section class="group" data-pane="account">
+      <h3><span class="gi">🔑</span> Account <span class="tag">optional</span></h3>
+      <p class="hint" style="margin:0 0 12px">
+        An account is not required. Without one, books come down the free route:
+        much slower, and the site may ask you to solve a captcha in a browser
+        window. A membership with fast downloads makes it quick and unattended.
+      </p>
+      <label class="toggle" for="fastEnabled" id="fastRow" hidden>
+        <input type="checkbox" id="fastEnabled">
+        <span class="tg"></span>
+        <span class="tgtext">
+          <strong>Use fast downloads when I have them</strong>
+          <em>Off means always take the slow, free route and keep your credits.</em>
+        </span>
+      </label>
+      <p class="hint" id="modeNote" style="margin:2px 0 12px"></p>
+
+      <div class="grid2">
+        <div>
+          <label for="domain">Domain</label>
+          <input id="domain" placeholder="annas-archive.pk">
+        </div>
+        <div>
+          <label for="key">Secret key</label>
+          <input id="key" type="password" placeholder="leave blank to keep current">
+        </div>
+      </div>
+      <p class="hint">From <em>https://&lt;domain&gt;/account/</em> &mdash; host only, no https://</p>
+      <div class="connrow">
+        <span class="pill"><span class="dot" id="connDot"></span><span id="connText">…</span></span>
+        <span class="grow"></span>
+        <button class="ghost danger" id="signOutBtn" type="button" hidden>Sign out</button>
+        <button class="ghost" id="connectBtn" type="button">Connect now</button>
+      </div>
+    </section>
+
+    <section class="group" data-pane="downloads">
+      <h3><span class="gi">📁</span> Downloads</h3>
+      <label for="outDir">Save files to</label>
+      <div class="withbtn">
+        <input id="outDir" readonly title="Use Browse to change this">
+        <button class="ghost" id="browseBtn" type="button">📁 Browse…</button>
+      </div>
+    </section>
+
+    <section class="group" data-pane="naming">
+      <h3><span class="gi">✨</span> Filename cleanup <span class="tag">optional</span></h3>
+      <label class="toggle" for="aiEnabled">
+        <input type="checkbox" id="aiEnabled">
+        <span class="tg"></span>
+        <span class="tgtext">
+          <strong>Tidy filenames with AI</strong>
+          <em>The Alloy of Law_ A Mistborn Novel - 04 &rarr;
+              Brandon Sanderson - Mistborn 04 - The Alloy of Law</em>
+        </span>
+      </label>
+      <div id="aiFields">
+        <label for="aiKey">Gemini API key</label>
+        <input id="aiKey" type="password" placeholder="leave blank to keep current">
+        <p class="hint">
+          Free from <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">aistudio.google.com</a>.
+          If it fails, files keep their normal name.
+        </p>
+      </div>
+    </section>
+
+    <section class="group" data-pane="library">
+      <h3><span class="gi">☁</span> Cloud library <span class="tag">optional</span></h3>
+      <p class="hint" style="margin-top:0">
+        Keeps your books in Dropbox, filed as <em>Author / Series / book</em>, so the
+        same library is there on any computer you run this on.
+      </p>
+      <div class="connrow" id="dbxState" hidden>
+        <span class="pill"><span class="dot on"></span><span id="dbxWho"></span></span>
+        <span class="grow"></span>
+        <button class="ghost" id="dbxOff" type="button">Disconnect</button>
+      </div>
+      <div id="dbxSetup">
+        <ol class="tight">
+          <li>Open <strong>dropbox.com/developers/apps</strong> &rarr; <strong>Create app</strong>.</li>
+          <li>Pick <strong>Scoped access</strong>, then <strong>App folder</strong>, and name it.</li>
+          <li>On the <strong>Permissions</strong> tab tick <em>files.metadata.read</em>,
+              <em>files.content.read</em> and <em>files.content.write</em>, then Submit.</li>
+          <li>On the <strong>Settings</strong> tab copy the <strong>App key</strong>.</li>
+        </ol>
+        <label for="dbxKey">App key</label>
+        <div class="withbtn">
+          <input id="dbxKey" placeholder="paste the App key here">
+          <button class="ghost" id="dbxConnect" type="button">Connect…</button>
+        </div>
+        <div id="dbxCodeRow" hidden>
+          <p class="hint">Dropbox opened in your browser. Approve it, then paste the
+             code it shows you:</p>
+          <div class="withbtn">
+            <input id="dbxCode" placeholder="paste the code from Dropbox">
+            <button class="primary" id="dbxDone" type="button">Finish</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="group" data-pane="koreader">
+      <h3><span class="gi">📱</span> KOReader <span class="tag">optional</span></h3>
+      <p class="hint" style="margin-top:0">
+        Sends books to any device running KOReader over WiFi, no cable. In KOReader open
+        <strong>Network → SSH server</strong> and start it — it shows the address
+        and port to use here.
+      </p>
+      <div class="connrow" id="korState" hidden>
+        <span class="pill"><span class="dot on"></span><span id="korWho"></span></span>
+        <span class="grow"></span>
+        <button class="ghost" id="korForget" type="button">Forget device</button>
+      </div>
+      <div class="grid2">
+        <div>
+          <label for="korHost">Address</label>
+          <input id="korHost" placeholder="192.168.1.42">
+        </div>
+        <div>
+          <label for="korPort">Port</label>
+          <input id="korPort" placeholder="2222">
+        </div>
+      </div>
+      <div class="grid2">
+        <div>
+          <label for="korUser">User</label>
+          <input id="korUser" placeholder="root">
+        </div>
+        <div>
+          <label for="korPass">Password</label>
+          <input id="korPass" type="password" placeholder="leave blank to keep current">
+        </div>
+      </div>
+      <label for="korKey">Private key file <span class="tag">instead of a password</span></label>
+      <input id="korKey" placeholder="leave blank unless you use a key">
+      <label for="korRoot">Books folder on the device</label>
+      <input id="korRoot" placeholder="/mnt/us/books">
+      <div class="withbtn" style="margin-top:10px">
+        <span class="hint" style="margin:0">Books are filed here exactly as they are in
+          your library — author, then series.</span>
+        <button class="ghost" id="korTest" type="button">Test connection</button>
+      </div>
+    </section>
+
+    <section class="group" data-pane="advanced">
+      <h3><span class="gi">🛠</span> Developer mode <span class="tag">testing</span></h3>
+      <label class="toggle" for="devMode">
+        <input type="checkbox" id="devMode">
+        <span class="tg"></span>
+        <span class="tgtext">
+          <strong>Don't really download</strong>
+          <em>Clicking Download writes a small placeholder file with the name the
+              real book would have had. Nothing is fetched and no fast-download
+              credit is used.</em>
+        </span>
+      </label>
+      <p class="hint">
+        For trying out naming, the queue and the library without spending
+        credits. The header says <strong>DEV</strong> while it is on. Placeholders
+        sent to the cloud library end up in your real Dropbox — delete them from
+        the Library tab when you are done.
+      </p>
+    </section>
+
+    <div id="modalMsg"></div>
+
+    <div class="modal-foot">
+      <span class="hint">Saved to config.json automatically.
+        &middot; <a href="#" id="replayTut">Show the walkthrough again</a></span>
+      <button class="primary" id="saveBtn">Save settings</button>
+    </div>
+   </div>
+  </div>
+
+  <div class="backdrop" id="statusModal">
+   <div class="card modal narrow" role="dialog" aria-modal="true" aria-labelledby="stTitle">
+    <div class="modal-head">
+      <h2 id="stTitle">Reading status</h2>
+      <button class="ghost x" id="stClose" title="Close">✕</button>
+    </div>
+    <p class="hint" id="stWhat" style="margin-top:0"></p>
+    <div class="movelist">
+      <button data-set="finished">✓ &nbsp;Finished</button>
+      <button data-set="abandoned">⊘ &nbsp;On hold</button>
+      <button data-set="unread" class="danger">↺ &nbsp;Reset — clear everything
+        for this book</button>
+    </div>
+    <p class="hint"><strong>Restart KOReader to see the change.</strong> This writes to
+      KOReader’s own file on the device, in its own format — but KOReader keeps every
+      book’s record in memory while it runs and only re-reads them when it starts, so
+      until then its list will show the old value. If you change the book in KOReader
+      before restarting, KOReader saves from memory and wins.</p>
+    <p class="hint"><strong>Reset</strong> is KOReader’s own: it deletes the book’s
+      whole record — reading position, <strong>bookmarks and highlights</strong>, and any
+      per-book settings. Nothing less works: clearing just the status leaves the position
+      behind and KOReader carries on calling the book started. The book file itself is
+      never touched.</p>
+    <p class="hint">How far through a book you are is not something that can be set from
+      here: KOReader stores it as a position inside the text, which only reading to that
+      point produces. Books you are part way through show their progress but are left
+      as they are.</p>
+   </div>
+  </div>
+
+  <div class="backdrop" id="moveModal">
+   <div class="card modal narrow" role="dialog" aria-modal="true" aria-labelledby="moveTitle">
+    <div class="modal-head">
+      <h2 id="moveTitle">Move to…</h2>
+      <button class="ghost x" id="moveClose" title="Close">✕</button>
+    </div>
+    <p class="hint" id="moveWhat" style="margin-top:0"></p>
+    <div id="moveList" class="movelist"></div>
+   </div>
+  </div>
+
+  <div class="backdrop" id="syncModal">
+   <div class="card modal" role="dialog" aria-modal="true" aria-labelledby="syncTitle">
+    <div class="modal-head">
+      <h2 id="syncTitle">⇄ Sync with KOReader</h2>
+      <button class="ghost x" id="syncClose" title="Close">✕</button>
+    </div>
+    <p class="hint" id="syncSummary" style="margin-top:0"></p>
+
+    <div class="syncbar" id="syncBar" hidden>
+      <div class="track"><div class="fill" id="syncFill"></div></div>
+      <div class="said">
+        <span id="syncBarWhat"></span><span id="syncBarPct"></span>
+      </div>
+    </div>
+
+    <section class="group">
+      <h3><span class="gi">📱</span> To KOReader
+        <span class="grow"></span>
+        <span class="tag" id="syncToKorCount"></span>
+      </h3>
+      <div class="synclist" id="syncToKor"></div>
+    </section>
+
+    <section class="group">
+      <h3><span class="gi">☁</span> To the library
+        <span class="grow"></span>
+        <span class="tag" id="syncToLibCount"></span>
+      </h3>
+      <div class="synclist" id="syncToLib"></div>
+    </section>
+
+    <p class="hint" id="syncNote"></p>
+
+    <div class="modal-foot">
+      <span class="hint">Nothing is deleted on either side — a book missing from one
+        is only ever copied to it.</span>
+      <button class="ghost" id="syncAll">Sync all</button>
+      <button class="primary" id="syncGo">Sync selected</button>
+    </div>
+   </div>
+  </div>
+
+  <div class="backdrop" id="altModal">
+   <div class="card modal" role="dialog" aria-modal="true" aria-labelledby="altTitle">
+    <div class="modal-head">
+      <h2 id="altTitle">⇄ Other matches</h2>
+      <button class="ghost x" id="altClose" title="Close">✕</button>
+    </div>
+    <p class="hint" id="altFor" style="margin-top:0"></p>
+    <div id="altList"></div>
+   </div>
+  </div>
+
+  <div class="backdrop" id="grBook">
+   <div class="card modal" role="dialog" aria-modal="true" aria-labelledby="grBookTitle">
+    <div class="modal-head">
+      <h2 id="grBookTitle">📖 Goodreads</h2>
+      <button class="ghost x" id="grBookClose" title="Close">✕</button>
+    </div>
+
+    <p class="hint" id="grBookWhat" style="margin-top:0"></p>
+
+    <div id="grStep1">
+      <label for="grPick">Which book is this?</label>
+      <select id="grPick"></select>
+      <p class="hint" id="grPickNote" style="margin:6px 0 0"></p>
+
+      <div id="grRateBox" style="margin-top:14px" hidden>
+        <label for="grRating">Your rating</label>
+        <div class="stars" id="grStars">
+          <button type="button" data-star="1">☆</button>
+          <button type="button" data-star="2">☆</button>
+          <button type="button" data-star="3">☆</button>
+          <button type="button" data-star="4">☆</button>
+          <button type="button" data-star="5">☆</button>
+          <span class="hint" id="grStarNote">optional</span>
+        </div>
+      </div>
+
+      <div class="modal-foot">
+        <span class="hint" id="grPlanNote"></span>
+        <button class="primary" id="grDo">Update Goodreads</button>
+      </div>
+    </div>
+
+    <div id="grStep2" hidden>
+      <p id="grResult"></p>
+      <div class="modal-foot">
+        <span class="grow"></span>
+        <button class="primary" id="grDone">Done</button>
+      </div>
+    </div>
+   </div>
+  </div>
+
+  <div class="backdrop" id="tutorial">
+   <div class="card modal tut" role="dialog" aria-modal="true" aria-labelledby="tutTitle">
+     <div class="modal-head">
+       <h2 id="tutTitle">Welcome</h2>
+       <span class="tutof" id="tutOf"></span>
+       <button class="ghost x" id="tutClose" title="Skip">✕</button>
+     </div>
+
+     <div class="tutstep" data-title="Welcome">
+       <div class="shot shot-hero">📚</div>
+       <h4>This app downloads books for you</h4>
+       <p>You type the name of a book, it looks for it on Anna's Archive, and
+          saves the file straight onto your computer.</p>
+       <p>Nothing is installed anywhere else, and nothing leaves your PC except
+          the searches you make.</p>
+       <p class="tutnote">This walkthrough takes about a minute. You can skip it
+          with the ✕ and reopen it any time from Settings.</p>
+     </div>
+
+     <div class="tutstep" data-title="Your key" hidden>
+       <div class="shot">
+         <label>Secret key</label>
+         <input type="password" value="••••••••••••••••" readonly>
+       </div>
+       <h4>A key is optional — it just makes downloads fast</h4>
+       <p>You can use this app without an account at all. Books then come down
+          the <strong>free route</strong>: it works, but it is much slower, and
+          the site sometimes opens a browser window asking you to tick a box to
+          prove you are a person. The app waits for you and carries on by itself.</p>
+       <p>A <strong>secret key</strong> from a membership skips all that — books
+          arrive in seconds and nothing interrupts you. It is like a password that
+          tells the site who you are: a long line of letters and numbers.</p>
+       <p>If you have one, you can also turn fast downloads off in Settings to
+          save your daily allowance for the books you actually want quickly.</p>
+       <p><strong>To find yours:</strong></p>
+       <ol>
+         <li>Open Anna's Archive in your normal web browser.</li>
+         <li>Go to the <strong>Account</strong> page.</li>
+         <li>Click <strong>show</strong> next to “Secret key”, and copy it.</li>
+       </ol>
+       <p class="tutnote">Do not share this key with anyone — it is tied to your
+          account. The app keeps it only on this computer.</p>
+     </div>
+
+     <div class="tutstep" data-title="Where files go" hidden>
+       <div class="shot">
+         <label>Save files to</label>
+         <div class="withbtn">
+           <input value="…\Shelfwright\downloads" readonly>
+           <button class="ghost" type="button">📁 Browse…</button>
+         </div>
+       </div>
+       <h4>Books are saved next to the app</h4>
+       <p>They go into a <strong>downloads</strong> folder inside the app’s own
+          folder, alongside its settings. Everything it owns stays in one place,
+          so you can copy that folder to another computer and take your books
+          and your setup with you.</p>
+       <p>Want them somewhere else — a “Books” folder, or a USB stick? Click
+          <strong>Browse…</strong> in Settings and pick any folder you like.</p>
+       <p class="tutnote">The <strong>📂 Open download folder</strong> button at the
+          top opens that folder whenever you want to see what you have.</p>
+     </div>
+
+     <div class="tutstep" data-title="Finding a book" hidden>
+       <div class="shot">
+         <div class="modes" style="margin-bottom:-1px">
+           <button class="mode on" type="button">🔍 Single search</button>
+           <button class="mode" type="button">📋 List of titles</button>
+         </div>
+         <div class="card panel" style="margin:0">
+           <div class="search"><input value="mistborn" readonly>
+             <button class="primary" type="button">Search</button></div>
+         </div>
+       </div>
+       <h4>Two ways to look for books</h4>
+       <p><strong>🔍 Single search</strong> — type one book name and press Search.</p>
+       <p><strong>📋 List of titles</strong> — paste a whole list, one book per line,
+          and it finds the best match for every one of them.</p>
+       <p class="tutnote">The boxes underneath let you ask for a particular file
+          type (EPUB for e-readers, PDF for reading on a screen) or language.</p>
+     </div>
+
+     <div class="tutstep" data-title="Downloading" hidden>
+       <div class="shot">
+         <div class="actions" style="gap:8px">
+           <button class="primary" type="button">Download</button>
+           <button type="button">＋ Add to queue</button>
+         </div>
+       </div>
+       <h4>Download now, or line several up</h4>
+       <p><strong>Download</strong> starts that book immediately.</p>
+       <p><strong>＋ Add to queue</strong> puts it in a list on the right. When you
+          have picked everything you want, press <strong>⬇ Download all</strong> and
+          they download one after another.</p>
+       <p class="tutnote">The panel on the right shows progress and, when a book is
+          finished, exactly where the file was saved.</p>
+     </div>
+
+     <div class="tutstep" data-title="Fast downloads" hidden>
+       <div class="shot" style="text-align:center">
+         <span class="pill"><span class="qnum">⚡ 12/50</span>
+           <span> fast left (18h window)</span></span>
+       </div>
+       <h4>You get a limited number of quick downloads</h4>
+       <p>Anna's Archive gives members a set number of <strong>fast downloads</strong>.
+          The counter at the top shows how many you have left.</p>
+       <p>It counts over a rolling <strong>18 hours</strong>, not per day — so if you
+          run out, some come back a few hours later.</p>
+       <p class="tutnote">The ⟳ next to it re-checks with your account.</p>
+     </div>
+
+     <div class="tutstep" data-title="Tidy names" hidden>
+       <div class="shot shot-names">
+         <div class="was">Brandon Sanderson - The Alloy of Law_ A Mistborn Novel - 04.epub</div>
+         <div class="arr">↓</div>
+         <div class="now">Brandon Sanderson - Mistborn 04 - The Alloy of Law.epub</div>
+       </div>
+       <h4>Optional: tidier file names</h4>
+       <p>Book files often arrive with messy names. The app can rewrite them into a
+          tidy <em>Author - Series - Title</em> shape so your folder stays neat.</p>
+       <p>To do that it asks Google's free AI service to work out the series and
+          the right order — so it needs a <strong>Google API key</strong>. That is a
+          second key, different from your Anna's Archive one.</p>
+       <p><strong>To get one (free, takes a minute):</strong></p>
+       <ol>
+         <li>Go to <strong>aistudio.google.com/apikey</strong> in your browser.</li>
+         <li>Sign in with any Google account (a Gmail address works).</li>
+         <li>Click <strong>Create API key</strong>.</li>
+         <li>Copy the key it shows you.</li>
+         <li>Paste it into <strong>Settings → Filename cleanup</strong> and turn the
+             switch on.</li>
+       </ol>
+       <p>No payment details are needed — Google's free allowance is far more than
+          this app will ever use.</p>
+       <p class="tutnote">Two things worth knowing. Only text about the book is sent
+          to Google — its title, author, publisher, the original file name and a
+          reference code. Never your Anna's Archive key, and never the book file
+          itself. And if it ever fails, or you leave it switched off, files simply
+          keep their ordinary name. You can skip this entirely.</p>
+     </div>
+
+     <div class="tutstep" data-title="Goodreads" hidden>
+       <div class="shot shot-hero">📖</div>
+       <h4>Optional: keep Goodreads up to date</h4>
+       <p>If you read with KOReader, the app already knows how far
+          through each book you are. It can put that on Goodreads for you — moving
+          a book to <em>Currently Reading</em> or <em>Read</em>, recording how far
+          along you are, and taking your rating.</p>
+       <p>In the <strong>KOReader</strong> tab, every book you have started shows a
+          <strong>📖</strong> button. Press it, confirm which book it is on
+          Goodreads, add a rating if you have finished it, and press update.</p>
+       <p>The first time, a browser window appears asking you to sign in. Use
+          <strong>an email address and password</strong>, or Amazon.</p>
+       <p class="tutnote"><strong>“Continue with Google” will not work here.</strong>
+          Google refuses to sign in from a browser it can tell is automated, and
+          says the browser “may not be secure”. That is Google protecting your
+          account, and this app does not try to get around it. If you made your
+          Goodreads account with Google, use <em>Forgot password</em> on Goodreads
+          once to set a password, and use that instead.</p>
+       <p class="tutnote">You are asked once — the sign-in is remembered, and after
+          that everything happens with no window at all. Which edition a book is
+          gets remembered too, and a book already up to date is left alone.</p>
+     </div>
+
+     <div class="tutstep" data-title="Ready" hidden>
+       <div class="shot shot-hero">✅</div>
+       <h4>That's everything</h4>
+       <p>Next you will see the <strong>Settings</strong> window. Paste your secret
+          key there and press <strong>Save settings</strong>.</p>
+       <p>The dot at the top turns <strong>green</strong> when the app has connected
+          to your account — then the search box comes to life.</p>
+       <p class="tutnote">Stuck on the key? It is on the Account page of Anna's
+          Archive, behind the “show” link.</p>
+     </div>
+
+     <div class="tutfoot">
+       <div class="dots" id="tutDots"></div>
+       <span class="grow"></span>
+       <button class="ghost" id="tutBack">Back</button>
+       <button class="primary" id="tutNext">Next</button>
+     </div>
+   </div>
+  </div>
+
+  <div class="cols">
+   <main class="col-main">
+
+  <div class="modes" role="tablist">
+    <button class="mode on" id="modeOne" role="tab" aria-selected="true">🔍 Single search</button>
+    <button class="mode" id="modeList" role="tab" aria-selected="false">📋 List of titles</button>
+    <button class="mode" id="modeLib" role="tab" aria-selected="false">☁ Library</button>
+    <button class="mode" id="modeKor" role="tab" aria-selected="false">📱 KOReader</button>
+  </div>
+
+  <div class="card panel">
+   <div id="panelOne">
+    <form class="search" id="searchForm">
+      <input name="q" id="q" placeholder="Search by file name, title, author, ISBN…" autofocus>
+      <button class="primary" type="submit" id="searchBtn">Search</button>
+    </form>
+   </div>
+
+   <div id="panelList" hidden>
+     <p class="hint" style="margin:0 0 8px">
+       One title per line. Each gets its most-downloaded match, using the filters below.
+     </p>
+     <textarea id="batchNames" rows="6" spellcheck="false"
+               placeholder="Mistborn: The Final Empire&#10;The Well of Ascension&#10;The Hero of Ages"></textarea>
+     <div class="batch-actions">
+       <button class="primary" id="batchBtn">Find best match for each</button>
+       <span id="batchProgress" class="hint"></span>
+     </div>
+   </div>
+
+   <div id="panelLib" hidden>
+   <div class="setup" id="libSetup" hidden>
+     <div class="big">☁</div>
+     <h3 id="libSetupTitle">No cloud library yet</h3>
+     <p id="libSetupWhy">Connect Dropbox and your books can be kept in the cloud, reachable from any computer and sent straight to your reader.</p>
+     <div class="row">
+       <button class="primary" id="libSetupBtn">Set up the library</button>
+       <button class="ghost" id="libRetryBtn" hidden>↻ Try again</button>
+     </div>
+   </div>
+   <div id="libBrowse">
+     <div class="libhead" id="libTools">
+       <span id="libCount" class="hint" style="margin:0"></span>
+       <span class="grow"></span>
+       <button class="ghost" id="libNew">＋ New folder</button>
+       <button class="ghost" id="libAdd">⬆ Add books</button>
+       <button class="ghost" id="libCompare" hidden>⇄ Compare with KOReader</button>
+       <button class="ghost" id="libRefresh">⟳ Refresh</button>
+     </div>
+     <div class="crumbs" id="libCrumbs"></div>
+     <div id="libList"></div>
+   </div>
+   </div>
+
+   <div id="panelKor" hidden>
+   <div class="setup" id="korSetup" hidden>
+     <div class="big">📱</div>
+     <h3 id="korSetupTitle">No KOReader device yet</h3>
+     <p id="korSetupWhy">Add the address KOReader shows under Network → SSH server, and this tab browses your reader, syncs books both ways and follows your reading.</p>
+     <div class="row">
+       <button class="primary" id="korSetupBtn">Set up KOReader</button>
+       <button class="ghost" id="korRetryBtn" hidden>↻ Try again</button>
+     </div>
+   </div>
+   <div id="korBrowse">
+     <div class="libhead" id="korTools">
+       <span id="korCount" class="hint" style="margin:0"></span>
+       <span class="grow"></span>
+       <button class="ghost" id="korNew">＋ New folder</button>
+       <button class="ghost" id="korAdd">⬆ Add books</button>
+       <button class="ghost" id="korCompare">⇄ Compare with library</button>
+       <button class="ghost" id="korRefresh">⟳ Refresh</button>
+     </div>
+     <div class="crumbs" id="korCrumbs"></div>
+     <div id="korList"></div>
+   </div>
+   </div>
+
+   <div class="filters" id="filters">
+      <label class="fld"><span>Type</span>
+        <select id="ext">
+          <option value="">any type</option>
+          <option>epub</option><option>pdf</option><option>mobi</option>
+          <option>azw3</option><option>cbz</option><option>djvu</option><option>fb2</option>
+        </select>
+      </label>
+      <label class="fld"><span>Language</span>
+        <select id="lang">
+          <option value="">any language</option>
+          <option value="en">English</option><option value="ro">Română</option>
+          <option value="de">Deutsch</option><option value="fr">Français</option>
+          <option value="es">Español</option><option value="ru">Русский</option>
+        </select>
+      </label>
+      <label class="fld" id="fldSort"><span>Sort by</span>
+        <select id="sort">
+          <option value="">Most relevant</option>
+          <option value="newest">Newest</option>
+          <option value="oldest">Oldest</option>
+          <option value="largest">Largest file</option>
+          <option value="smallest">Smallest file</option>
+          <option value="newest_added">Newest on the archive</option>
+        </select>
+      </label>
+      <label class="fld" id="fldLimit"><span>Results</span>
+        <select id="limit">
+          <option value="5" selected>5 results</option>
+          <option value="10">10 results</option><option value="25">25 results</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="destbar" id="fldDest">
+      <span class="dlabel">Save to</span>
+      <select id="dest">
+        <option value="computer">💻 This computer</option>
+        <option value="library">☁ Cloud library only</option>
+        <option value="both">💻 + ☁ Both</option>
+      </select>
+      <span class="dnote" id="destNote"></span>
+    </div>
+  </div>
+
+  <div class="results-head" id="resultsHead" hidden>
+    <span id="resultsCount" class="hint"></span>
+    <span id="stillSearching" class="hint searching" hidden>
+      <span class="spinner"></span> <span id="stillSearchingText"></span>
+    </span>
+    <button class="primary" id="queueAllBtn">⬇ Download all</button>
+    <button class="ghost" id="clearResultsBtn">✕ Clear results</button>
+  </div>
+  <div id="results"></div>
+
+   </main>
+
+   <aside class="col-side" id="sidebar">
+     <section class="jobs" id="queueSection" hidden>
+       <h2>
+         Queue <span id="queueCount" class="chip"></span>
+         <span class="grow"></span>
+         <button class="ghost" id="clearQueueBtn">clear</button>
+       </h2>
+       <button class="primary wide" id="startQueueBtn">⬇ Download all</button>
+       <div id="queue"></div>
+     </section>
+
+     <section class="jobs">
+       <h2>Downloads <span class="grow"></span>
+         <button class="ghost" id="clearBtn">clear finished</button>
+       </h2>
+       <div id="jobs"><div class="empty">Nothing downloading.</div></div>
+     </section>
+   </aside>
+  </div>
+</div>
+
+<div class="toasts" id="toasts"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => (s ?? "").replace(/[&<>"']/g, c => (
+  {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const mb = (n) => (n / 1048576).toFixed(1) + " MB";
+
+let STATUS = {{ status | tojson }};
+let pollTimer = null;
+
+// ---------- status ----------
+function renderStatus() {
+  const d = $("dot"), t = $("statusText");
+  const pending = STATUS.has_key && !STATUS.logged_in && !STATUS.login_error;
+  d.className = "dot " + (STATUS.logged_in ? "on" : (STATUS.login_error ? "off" : ""));
+  // an account is optional, so "no key" is a choice rather than a fault: it
+  // only decides which lane a download takes
+  t.textContent = STATUS.domain + (
+    STATUS.logged_in
+      ? (STATUS.mode === "slow" ? " · signed in · slow downloads" : " · logged in")
+    : !STATUS.has_key
+      ? (STATUS.slow_ready ? " · no account · slow downloads" : " · no key set")
+    : pending ? " · logging in…"
+    : " · not logged in (" + STATUS.login_error + ")");
+  $("domain").value = STATUS.domain;
+  $("outDir").value = STATUS.out_dir;
+  const q = STATUS.quota;
+  $("quota").hidden = !q;
+  if (q) {
+    const per = q.per_period || q.per_day;
+    // the account states a rolling window, not a calendar day - say so
+    $("quota").innerHTML =
+      `<span class="qnum${q.left === 0 ? " out" : ""}">⚡ ${q.left}${per ? "/" + per : ""}</span>` +
+      `<span> fast left${q.hours ? " (" + q.hours + "h window)" : ""}</span>` +
+      `<button class="ghost qref" id="quotaBtn" title="Re-read from your account page">⟳</button>`;
+    $("quotaBtn").onclick = async () => {
+      $("quotaBtn").disabled = true;
+      try { applyStatus(await api("/api/quota", {})); } catch (e) { message(e.message, "err"); }
+    };
+  }
+  t.title = t.textContent;   // full text on hover, since the header truncates
+  $("revealBtn").title = "Open " + STATUS.out_dir + " in Explorer";
+  renderDestChoices();
+  renderDest();
+  $("fastEnabled").checked = !!STATUS.fast_enabled;
+  // the switch only decides whether to spend credits, so it means nothing
+  // without an account - the line under it still says which route is taken
+  $("fastRow").hidden = !STATUS.has_key;
+  $("modeNote").textContent = STATUS.mode === "fast"
+    ? "Downloads will use a fast credit."
+    : "Downloads will take the slow, free route" +
+      (STATUS.mode_why ? " \u2014 " + STATUS.mode_why + "." : ".");
+  $("devMode").checked = !!STATUS.dev;
+  $("devPill").hidden = !STATUS.dev;
+  $("dbxState").hidden = !STATUS.dropbox_connected;
+  $("dbxSetup").hidden = !!STATUS.dropbox_connected;
+  $("dbxWho").textContent = STATUS.dropbox_account
+    ? "Connected to " + STATUS.dropbox_account : "Connected";
+  // Both collection tabs are always there. A tab that appears only once you
+  // have set something up cannot tell you the thing exists, so each one shows
+  // what it would do and offers to take you to its settings.
+  $("modeLib").hidden = false;
+  $("modeKor").hidden = false;
+  $("korState").hidden = !STATUS.koreader_set;
+  $("korWho").textContent = STATUS.koreader_set
+    ? (STATUS.koreader_name || "Reader saved") : "";
+  if (typeof renderCollections === "function") renderCollections();
+  if (typeof syncAdvancedTab === "function") syncAdvancedTab();
+  if (!$("korHost").value) $("korHost").value = STATUS.koreader_host || "";
+  if (!$("korPort").value) $("korPort").value = STATUS.koreader_port || 2222;
+  if (!$("korUser").value) $("korUser").value = STATUS.koreader_user || "root";
+  if (!$("korRoot").value) $("korRoot").value = STATUS.koreader_root || "/mnt/us/books";
+  if (!$("korKey").value) $("korKey").value = STATUS.koreader_key || "";
+  $("aiEnabled").checked = !!STATUS.ai_enabled;
+  $("aiFields").setAttribute("aria-disabled", String(!STATUS.ai_enabled));
+  $("connDot").className = "dot " +
+    (STATUS.logged_in ? "on" : (STATUS.login_error ? "off" : ""));
+  $("connText").textContent =
+    STATUS.logged_in ? "Connected to " + STATUS.domain
+    : !STATUS.has_key ? "No key saved yet"
+    : STATUS.login_error ? "Not connected — " + STATUS.login_error
+    : "Connecting…";
+  $("connectBtn").textContent = STATUS.logged_in ? "Reconnect" : "Connect now";
+  // nothing to sign out of until a key has been saved
+  $("signOutBtn").hidden = !STATUS.has_key;
+  $("aiKey").placeholder = STATUS.ai_has_key
+    ? "leave blank to keep current" : "paste your free Gemini key";
+
+  // searching needs a working account, so keep it shut until login succeeds
+  // searching needs no account at all, and neither do slow downloads - the only
+  // thing an account buys is the fast lane, so nothing here is gated on it
+  const usable = STATUS.logged_in || STATUS.slow_ready;
+  ["q", "ext", "lang", "sort", "limit", "searchBtn"].forEach(id => $(id).disabled = !usable);
+  $("searchForm").classList[usable ? "remove" : "add"]("locked");
+  $("panelList").setAttribute("aria-disabled", String(!usable));
+  $("batchNames").disabled = !usable;
+  $("batchBtn").disabled = !usable;
+  $("q").placeholder = usable
+    ? "Search by file name, title, author, ISBN…"
+    : (pending ? "Logging in…" : "Set up an account in ⚙ Settings");
+  if ((!STATUS.has_key || STATUS.login_error) && !STATUS.show_tutorial)
+    $("settings").classList.add("open");
+  $("batchBtn").disabled = !(STATUS.logged_in || STATUS.slow_ready);
+}
+
+async function api(path, body) {
+  const res = await fetch(path, {
+    method: body === undefined ? "GET" : "POST",
+    headers: {"Content-Type": "application/json"},
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({error: "bad response from server"}));
+  if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
+  return data;
+}
+
+// Nothing on the main page reports errors any more - a banner sits there until
+// something else replaces it, long after it stopped being true. Everything goes
+// to a toast, which says its piece and leaves. Settings keeps its own inline
+// message, because that dialog is where you fix what it is complaining about.
+function message(text, kind) {
+  if (text) toast(text, kind, kind === "err" ? 6000 : undefined);
+}
+
+function modalMessage(text, kind) {
+  $("modalMsg").innerHTML =
+    text ? `<div class="msg ${kind || "info"}">${esc(text)}</div>` : "";
+}
+
+// a long queue runs unattended, so say something the taskbar can show
+function notifyDone() {
+  const done = (LAST_JOBS || []).filter(j => j.status === "done").length;
+  const msg = done ? `${done} download${done === 1 ? "" : "s"} finished` : "Queue finished";
+  toast(msg);
+  try {
+    if (window.Notification && Notification.permission === "granted") {
+      new Notification("Shelfwright", {body: msg});
+    }
+  } catch (e) { /* notifications are a nicety, never a failure */ }
+}
+
+let LAST_JOBS = [];
+let SHOWN = [];                    // the results on screen, for "add all"
+// the runners-up a list search found, kept by the md5 of the one being shown,
+// so a wrong pick can be swapped without searching again
+let ALTS = {};
+let ALT_FOR = "";                  // whose alternatives the dialog is showing
+
+function toast(text, kind, ms) {
+  const el = document.createElement("div");
+  el.className = "toast" + (kind === "err" ? " err" : "");
+  el.textContent = text;
+  $("toasts").appendChild(el);
+  setTimeout(() => {
+    el.className += " out";
+    setTimeout(() => el.remove(), 320);
+  }, ms || 3200);
+}
+
+// central place to swap in a new status, so a login always announces itself
+// exactly once - whether it came from Save, from Browse, or from the poll that
+// watches the login the server kicked off at startup
+function applyStatus(next) {
+  const wasLoggedIn = STATUS.logged_in;
+  STATUS = next;
+  renderStatus();
+  if (!wasLoggedIn && STATUS.logged_in) toast("Logged in as " + STATUS.domain);
+}
+
+// ---------- settings ----------
+function openSettings(open) {
+  $("settings").classList[open ? "add" : "remove"]("open");
+  if (!open) modalMessage("");
+  if (open) setTimeout(() => $(STATUS.has_key ? "domain" : "key").focus(), 0);
+}
+$("settingsBtn").onclick = () => openSettings(!$("settings").classList.contains("open"));
+$("settingsClose").onclick = () => openSettings(false);
+$("settings").onclick = (ev) => { if (ev.target === $("settings")) openSettings(false); };
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape" && $("settings").classList.contains("open")) openSettings(false);
+});
+$("korTest").onclick = async () => {
+  $("korTest").disabled = true;
+  const was = $("korTest").textContent;
+  $("korTest").textContent = "Connecting\u2026";
+  try {
+    const data = await api("/api/koreader/settings", {
+      host: $("korHost").value.trim(), port: +$("korPort").value || 2222,
+      user: $("korUser").value.trim(), password: $("korPass").value,
+      key_path: $("korKey").value.trim(), root: $("korRoot").value.trim(),
+    });
+    $("korPass").value = "";
+    applyStatus(data);
+    modalMessage("");
+    toast(data.koreader_name ? "KOReader connected \u2014 " + data.koreader_name
+                           : "KOReader settings cleared");
+    if (data.koreader_name) KOREADER.load(true);
+  } catch (e) { modalMessage(e.message, "err"); }
+  $("korTest").disabled = false;
+  $("korTest").textContent = was;
+};
+
+$("korForget").onclick = async () => {
+  if (!confirm("Forget this reader? Nothing on the device is touched.")) return;
+  try {
+    applyStatus(await api("/api/koreader/forget", {}));
+    ["korHost", "korPass", "korKey"].forEach(id => $(id).value = "");
+  } catch (e) { modalMessage(e.message, "err"); }
+};
+
+$("fastEnabled").onchange = async () => {
+  try {
+    applyStatus(await api("/api/fast", {on: $("fastEnabled").checked}));
+    toast($("fastEnabled").checked
+      ? "Fast downloads will be used when you have them"
+      : "Always downloading the slow way");
+  } catch (e) {
+    modalMessage(e.message, "err");
+    $("fastEnabled").checked = !!STATUS.fast_enabled;
+  }
+};
+
+$("devMode").onchange = async () => {
+  try {
+    applyStatus(await api("/api/dev", {on: $("devMode").checked}));
+    toast($("devMode").checked
+      ? "Developer mode on \u2014 downloads are fake files"
+      : "Developer mode off \u2014 downloads are real again");
+  } catch (e) {
+    modalMessage(e.message, "err");
+    $("devMode").checked = !!STATUS.dev;
+  }
+};
+
+const DEST_NOTE = {
+  computer: "Books are saved to your download folder.",
+  library: "Books go straight to Dropbox - no copy is kept on this computer.",
+  both: "Books are saved here and copied to your Dropbox library.",
+};
+
+function renderDest() {
+  const dest = $("dest").value || "computer";
+  $("destNote").textContent = DEST_NOTE[dest] || "";
+  $("fldDest").classList[dest === "computer" ? "remove" : "add"]("cloud");
+}
+
+// Offering "Cloud library" with no library connected is offering something that
+// cannot happen - and picking it would fail at download time, long after the
+// choice was made. So the cloud options only appear once there is a library to
+// save to, and until then the menu offers to go and connect one.
+const CONNECT_LIBRARY = "__connect";
+
+function renderDestChoices() {
+  const ready = !!STATUS.library_ok;
+  const wanted = ready
+    ? [["computer", "💻 This computer"],
+       ["library", "☁ Cloud library only"],
+       ["both", "💻 + ☁ Both"]]
+    : [["computer", "💻 This computer"],
+       [CONNECT_LIBRARY, STATUS.library_set ? "☁ Reconnect your library…"
+                                            : "☁ Connect a cloud library…"]];
+
+  const shape = wanted.map(([v]) => v).join(",");
+  if ($("dest").dataset.shape !== shape) {
+    $("dest").innerHTML = wanted
+      .map(([v, label]) => `<option value="${v}">${esc(label)}</option>`).join("");
+    $("dest").dataset.shape = shape;
+  }
+  // a saved choice of somewhere that no longer exists falls back to the computer
+  const chosen = STATUS.dest || "computer";
+  $("dest").value = wanted.some(([v]) => v === chosen) ? chosen : "computer";
+}
+
+$("dest").onchange = async () => {
+  if ($("dest").value === CONNECT_LIBRARY) {
+    // not a destination - a way to go and make one
+    $("dest").value = STATUS.dest === "computer" ? "computer" : "computer";
+    settingsAt("library");
+    return;
+  }
+  try { applyStatus(await api("/api/dest", {dest: $("dest").value})); }
+  catch (e) { message(e.message, "err"); $("dest").value = STATUS.dest || "computer"; }
+  renderDest();
+};
+
+$("dbxConnect").onclick = async () => {
+  try {
+    const data = await api("/api/dropbox/start", {app_key: $("dbxKey").value});
+    window.open(data.url, "_blank", "noreferrer");
+    $("dbxCodeRow").hidden = false;
+    $("dbxCode").focus();
+  } catch (e) { modalMessage(e.message, "err"); }
+};
+$("dbxDone").onclick = async () => {
+  $("dbxDone").disabled = true;
+  try {
+    applyStatus(await api("/api/dropbox/finish", {code: $("dbxCode").value}));
+    $("dbxCode").value = ""; $("dbxCodeRow").hidden = true;
+    modalMessage("");
+    toast("Dropbox connected");
+  } catch (e) { modalMessage(e.message, "err"); }
+  $("dbxDone").disabled = false;
+};
+$("dbxOff").onclick = async () => {
+  if (!confirm("Disconnect Dropbox? Your books stay in Dropbox.")) return;
+  try { applyStatus(await api("/api/dropbox/disconnect", {})); }
+  catch (e) { modalMessage(e.message, "err"); }
+};
+
+$("aiEnabled").onchange = () =>
+  $("aiFields").setAttribute("aria-disabled", String(!$("aiEnabled").checked));
+
+// "Save" only saves. Connecting is a separate, explicit action - you are not
+// always logging in when you change a setting.
+async function pushSettings(btn, closeOnSuccess) {
+  btn.disabled = true;
+  const was = btn.textContent;
+  btn.textContent = closeOnSuccess ? "Saving…" : "Connecting…";
+  try {
+    applyStatus(await api("/api/settings", {
+      domain: $("domain").value, key: $("key").value, out_dir: $("outDir").value,
+      ai_enabled: $("aiEnabled").checked, ai_key: $("aiKey").value,
+    }));
+    $("key").value = ""; $("aiKey").value = "";
+    if (STATUS.logged_in && closeOnSuccess) {
+      modalMessage("");
+      openSettings(false);
+      $("q").focus();
+    } else if (!STATUS.logged_in) {
+      modalMessage(STATUS.has_key
+        ? "Saved, but not connected: " + (STATUS.login_error || "?")
+        : "Saved. Add your secret key to connect.", "err");
+    } else {
+      modalMessage("");
+      toast("Settings saved");
+    }
+  } catch (e) { modalMessage(e.message, "err"); }
+  btn.disabled = false;
+  btn.textContent = was;
+}
+
+$("connectBtn").onclick = () => pushSettings($("connectBtn"), false);
+
+$("signOutBtn").onclick = async () => {
+  if (!confirm("Sign out of " + STATUS.domain + "?\n\n" +
+               "Your key is removed from this computer and downloads take the " +
+               "free route instead — slower, and the site may ask you to solve " +
+               "a captcha. Everything else is kept.")) return;
+  $("signOutBtn").disabled = true;
+  try {
+    applyStatus(await api("/api/logout", {}));
+    $("key").value = "";
+    modalMessage("");
+    toast("Signed out — downloads will take the free route");
+  } catch (e) { modalMessage(e.message, "err"); }
+  $("signOutBtn").disabled = false;
+};
+$("replayTut").onclick = (ev) => {
+  ev.preventDefault();
+  openSettings(false);
+  openTutorial();
+};
+
+$("saveBtn").onclick = () => pushSettings($("saveBtn"), true);
+$("revealBtn").onclick = () => api("/api/reveal", {}).catch(e => message(e.message, "err"));
+
+$("browseBtn").onclick = async () => {
+  const btn = $("browseBtn");
+  btn.disabled = true; btn.textContent = "Choosing…";
+  try {
+    const res = await api("/api/browse", {});
+    applyStatus(res);
+    if (!res.cancelled) toast("Downloads will go to " + res.out_dir);
+  } catch (e) { modalMessage(e.message, "err"); }
+  btn.disabled = false; btn.textContent = "📁 Browse…";
+};
+
+// ---------- first-run walkthrough ----------
+// Shown only when there is no config file yet. Settings waits until this is
+// done, so a first-timer gets the explanation before the form.
+const TUT = () => Array.from(document.querySelectorAll(".tutstep"));
+let tutAt = 0;
+
+function renderTut() {
+  const steps = TUT();
+  steps.forEach((el, i) => { el.hidden = i !== tutAt; });
+  $("tutTitle").textContent = steps[tutAt].dataset.title;
+  $("tutOf").textContent = `${tutAt + 1} of ${steps.length}`;
+  $("tutBack").disabled = tutAt === 0;
+  $("tutNext").textContent = tutAt === steps.length - 1 ? "Open Settings" : "Next";
+  $("tutDots").innerHTML = steps.map((_, i) =>
+    `<i class="${i === tutAt ? "on" : ""}"></i>`).join("");
+}
+
+function openTutorial() {
+  tutAt = 0;
+  renderTut();
+  $("tutorial").classList.add("open");
+}
+
+async function endTutorial() {
+  $("tutorial").classList.remove("open");
+  try { applyStatus(await api("/api/tutorial/seen", {})); } catch (e) { /* not fatal */ }
+  openSettings(true);            // only now does the form appear
+}
+
+$("tutNext").onclick = () => {
+  if (tutAt < TUT().length - 1) { tutAt++; renderTut(); } else { endTutorial(); }
+};
+$("tutBack").onclick = () => { if (tutAt > 0) { tutAt--; renderTut(); } };
+$("tutClose").onclick = endTutorial;
+$("tutorial").onclick = (ev) => { if (ev.target === $("tutorial")) endTutorial(); };
+document.addEventListener("keydown", (ev) => {
+  if (!$("tutorial").classList.contains("open")) return;
+  if (ev.key === "Escape") endTutorial();
+  if (ev.key === "ArrowRight") $("tutNext").onclick();
+  if (ev.key === "ArrowLeft") $("tutBack").onclick();
+});
+
+// ---------- settings, one pane at a time ----------
+let SETPANE = "account";
+
+function showSettingsPane(pane) {
+  SETPANE = pane || SETPANE;
+  document.querySelectorAll("#settings section.group[data-pane]").forEach(sec => {
+    sec.hidden = sec.dataset.pane !== SETPANE;
+  });
+  document.querySelectorAll("#settings .settab").forEach(tab => {
+    tab.classList[tab.dataset.tab === SETPANE ? "add" : "remove"]("on");
+    tab.setAttribute("aria-selected", String(tab.dataset.tab === SETPANE));
+  });
+}
+document.querySelectorAll("#settings .settab").forEach(tab => {
+  tab.onclick = () => showSettingsPane(tab.dataset.tab);
+});
+
+// Developer mode is for working on the app, not using it, so its tab is out of
+// the way. It stays reachable while it is switched on - hiding the only way to
+// turn something off is how people end up stuck with it.
+function syncAdvancedTab() {
+  // kept visible: it holds the browser switch, which is the first thing to try
+  // when downloads start being refused
+  document.querySelectorAll('#settings .settab[data-tab="advanced"]')
+    .forEach(tab => { tab.hidden = false; });
+}
+
+// Opening Settings *at* something, so a button elsewhere can send you straight
+// to the thing it needs rather than to a dialog you then have to search.
+// Deliberately not called openSettings - that already exists and takes a
+// boolean, and shadowing it turned every "close" into an "open".
+function settingsAt(pane) {
+  if (pane) showSettingsPane(pane);
+  openSettings(true);
+}
+
+// ---------- collections: set up, or merely not answering ----------
+// These are different problems. Never set up means there is nothing to retry and
+// the answer is Settings. Set up but not answering means the details are already
+// entered and what you want is another go, or a look at what went wrong.
+function collectionState(which) {
+  const set = which === "lib" ? STATUS.library_set : STATUS.koreader_set;
+  const ok = which === "lib" ? STATUS.library_ok : STATUS.koreader_ok;
+  const why = which === "lib" ? STATUS.library_error : STATUS.koreader_error;
+  return {set: !!set, ok: !!ok, why: why || ""};
+}
+
+function renderCollection(which) {
+  const st = collectionState(which);
+  const setup = $(which + "Setup"), browse = $(which + "Browse");
+  if (!setup || !browse) return;
+
+  setup.hidden = st.set && st.ok;
+  browse.hidden = !(st.set && st.ok);
+  setup.classList[st.set && !st.ok ? "add" : "remove"]("trouble");
+
+  const name = which === "lib" ? "cloud library" : "KOReader device";
+  if (st.set && !st.ok) {
+    // configured, but it will not answer - do not send them to a filled-in form
+    $(which + "SetupTitle").textContent =
+      which === "lib" ? "Cannot reach your library" : "Cannot reach your reader";
+    $(which + "SetupWhy").textContent = st.why
+      || `The ${name} is set up but did not answer. It may be off, asleep, or off the network.`;
+    $(which + "SetupBtn").textContent = "Check the settings";
+    $(which + "RetryBtn").hidden = false;
+  } else if (!st.set) {
+    $(which + "SetupBtn").textContent =
+      which === "lib" ? "Set up the library" : "Set up KOReader";
+    $(which + "RetryBtn").hidden = true;
+  }
+
+  // the toolbar is only meaningful once there is something to browse
+  const tools = $(which + "Tools");
+  if (tools) tools.querySelectorAll("button").forEach(b => { b.disabled = !st.ok; });
+}
+
+function renderCollections() {
+  renderCollection("lib");
+  renderCollection("kor");
+  // Comparing needs both sides. Offer it always, and say which half is missing
+  // when it is pressed, rather than hiding a button people go looking for.
+  const both = STATUS.library_ok && STATUS.koreader_ok;
+  [["libCompare", "kor"], ["korCompare", "lib"]].forEach(([id, needs]) => {
+    const btn = $(id);
+    if (!btn) return;
+    btn.hidden = false;
+    btn.title = both ? "Compare the two collections"
+      : `Needs your ${needs === "lib" ? "cloud library" : "KOReader device"} set up first`;
+  });
+}
+
+$("libSetupBtn").onclick = () => settingsAt("library");
+$("korSetupBtn").onclick = () => settingsAt("koreader");
+$("libRetryBtn").onclick = () => LIBRARY.load(true);
+$("korRetryBtn").onclick = () => KOREADER.load(true);
+
+// ---------- single search vs. list of titles ----------
+let MODE = "one";                    // one | list | library
+
+function setMode(mode) {
+  MODE = (mode === true) ? "list" : (mode === false) ? "one" : mode;
+  const on = (m) => MODE === m;
+  $("panelOne").hidden = !on("one");
+  $("panelList").hidden = !on("list");
+  $("panelLib").hidden = !on("library");
+  $("panelKor").hidden = !on("koreader");
+  [["modeOne", "one"], ["modeList", "list"], ["modeLib", "library"],
+   ["modeKor", "koreader"]].forEach(([id, m]) => {
+    $(id).classList[on(m) ? "add" : "remove"]("on");
+    $(id).setAttribute("aria-selected", String(on(m)));
+  });
+  const browsing = on("library") || on("koreader");
+  $("filters").hidden = browsing;        // browsing a collection is not a search
+  $("fldDest").hidden = browsing;        // nor is it somewhere to save to
+  // for a single search it is how many hits to show; for a list it is how
+  // many alternatives each title keeps behind its ⇄ button
+  $("fldLimit").hidden = !(on("one") || on("list"));
+  // only fetch a collection that has actually been set up - asking Dropbox for
+  // a listing with no account produces an error where a set-up prompt belongs
+  if (typeof renderCollections === "function") renderCollections();
+  if (on("library") && STATUS.library_set) loadLibrary();
+  if (on("koreader") && STATUS.koreader_set) KOREADER.load();
+  if (on("one") && !$("q").disabled) $("q").focus();
+}
+$("modeOne").onclick = () => setMode("one");
+$("modeList").onclick = () => setMode("list");
+$("modeLib").onclick = () => setMode("library");
+$("modeKor").onclick = () => setMode("koreader");
+
+// ---------- the cloud library ----------
+// ---------- one explorer, two collections ----------
+// The Library and KOReader tabs are the same browser pointed at different places,
+// so they are one implementation with two instances rather than two copies that
+// drift apart. test_explorer.js runs its assertions against both.
+
+const FILEICONS = {"epub": "📗", "pdf": "📕", "mobi": "📙",
+                   "azw3": "📙", "azw": "📙", "cbz": "📔",
+                   "cbr": "📔", "djvu": "📓", "fb2": "📘",
+                   "txt": "📄"};
+
+function fileIcon(name) {
+  const ext = (name.split(".").pop() || "").toLowerCase();
+  return FILEICONS[ext] || "📖";
+}
+
+// KOReader records where you are in each book; the library has no such thing,
+// so every one of these degrades to nothing when the field is absent.
+const STATUS_LABEL = {
+  finished:  {chip: "\u2713 finished", title: "Finished"},
+  reading:   {chip: "\u25D0", title: "Part way through"},
+  abandoned: {chip: "\u2298 on hold", title: "On hold in KOReader"},
+  unread:    {chip: "\u25CB not started", title: "Not started"},
+};
+
+function statusChip(b, cfg) {
+  const st = STATUS_LABEL[b.status];
+  if (!st) return "";                       // a collection with no reading data
+  const pct = Math.round((b.percent || 0) * 100);
+  const text = b.status === "reading" ? `${st.chip} ${pct}%` : st.chip;
+  // EPUBs are reflowable, so KOReader tracks position rather than a page
+  // number and last_page stays 0 - "page 0 of 985" would be worse than silence
+  const detail = b.status === "reading" && b.pages && b.page
+    ? `${st.title} \u2014 page ${b.page} of ${b.pages}`
+    : b.status === "reading" && b.pages ? `${st.title} \u2014 ${b.pages} pages`
+    : st.title;
+  const can = cfg && cfg.statusUrl;         // only where the device records it
+  return can
+    ? `<button class="chip st st-${b.status}" data-st="${esc(b.path)}"
+         title="${esc(detail)} \u2014 click to change">${text}</button>`
+    : `<span class="chip st st-${b.status}" title="${esc(detail)}">${text}</span>`;
+}
+
+// Only a book you have actually started has anything to say to Goodreads, and
+// only the device records that - so this appears on the KOReader side, on those books.
+function grButton(b, cfg) {
+  if (!(cfg && cfg.statusUrl)) return "";
+  if (b.status !== "finished" && b.status !== "reading") return "";
+  return `<button class="gr" data-gr="${esc(b.path)}"
+    title="Update this book on Goodreads">📖</button>`;
+}
+
+// what a folder holds, counted through everything nested inside it
+function tally(books) {
+  const n = {finished: 0, reading: 0, unread: 0, abandoned: 0, any: false};
+  for (const b of books) {
+    if (!b.status) continue;
+    n.any = true;
+    n[b.status] = (n[b.status] || 0) + 1;
+  }
+  return n;
+}
+
+function tallyChip(n) {
+  if (!n.any) return "";
+  // a book on hold is neither finished nor being read, so it sits with the
+  // unread ones in the count and keeps its own wording in the tooltip
+  const not = n.unread + n.abandoned;
+  const title = `${n.finished} finished, ${n.reading} in progress, ${n.unread} not started` +
+    (n.abandoned ? `, ${n.abandoned} on hold` : "");
+  return `<span class="chip tally" title="${esc(title)}">
+    <span class="f">\u2713 <b>${n.finished}</b></span>
+    <span class="r">\u25D0 <b>${n.reading}</b></span>
+    <span class="u">\u25CB <b>${not}</b></span>
+  </span>`;
+}
+
+function makeExplorer(cfg) {
+  const ex = {cfg, data: {books: [], folders: []}, at: ""};   // at "" = the top
+
+  // how many books are in here, counting subfolders - an author row should say
+  // how much is behind it, not zero because the books sit under a series
+  ex.booksIn = (folder) => {
+    const inside = folder.toLowerCase() + "/";
+    return ex.data.books.filter(b => b.path.toLowerCase().startsWith(inside));
+  };
+  ex.countIn = (folder) => ex.booksIn(folder).length;
+
+  ex.load = async (refresh) => {
+    // reading a shelf takes a moment - say so with something that moves, or it
+    // reads as a finished list that happens to be empty
+    $(cfg.list).innerHTML =
+      `<div class="empty"><span class="spinner"></span>${esc(cfg.loading)}</div>`;
+    try {
+      const data = await api(cfg.url + (refresh ? "?refresh=1" : ""));
+      if (!data.connected) {
+        $(cfg.count).textContent = "";
+        $(cfg.crumbs).innerHTML = "";
+        $(cfg.list).innerHTML = `<div class="empty">${esc(cfg.notReady)}</div>`;
+        return;
+      }
+      if (data.error) { $(cfg.list).innerHTML = ""; message(data.error, "err"); return; }
+      ex.render(data);
+    } catch (e) { $(cfg.list).innerHTML = ""; message(e.message, "err"); }
+  };
+
+  ex.render = (data) => {
+    if (data) ex.data = {books: data.books || [], folders: data.folders || []};
+    const total = ex.data.books.length;
+    const whole = tally(ex.data.books);
+    $(cfg.count).textContent = total
+      ? `${total} book${total === 1 ? "" : "s"}` +
+        (whole.any ? ` · ${whole.finished} finished · ${whole.reading} in progress` +
+                     ` · ${whole.unread + whole.abandoned} not started` : "")
+      : "";
+
+    // if the folder we were in has just been deleted, walk back up to one that exists
+    while (ex.at && !ex.data.folders.some(f => f.path === ex.at)) {
+      ex.at = ex.at.slice(0, ex.at.lastIndexOf("/"));
+    }
+    ex.crumbs();
+
+    const folders = ex.data.folders.filter(f => f.parent === ex.at);
+    const books = ex.data.books.filter(b => b.parent === ex.at);
+    if (!folders.length && !books.length) {
+      $(cfg.list).innerHTML = ex.at
+        ? `<div class="empty">This folder is empty.</div>`
+        : `<div class="empty">${esc(cfg.emptyRoot)}</div>`;
+      return;
+    }
+
+    let html = "";
+    for (const f of folders) {
+      const inside = ex.booksIn(f.path);
+      const n = inside.length;
+      html += `<div class="libbook libfolder" data-open="${esc(f.path)}">
+        <span class="nm">📁 ${esc(f.name)}</span>
+        ${tallyChip(tally(inside))}
+        <span class="chip">${n} book${n === 1 ? "" : "s"}</span>
+        <button class="mv" data-mv="${esc(f.path)}" title="Move to another folder">⇱</button>
+        <button class="x" data-delfolder="${esc(f.path)}" data-count="${n}"
+          title="Delete this folder and everything in it">✕</button>
+      </div>`;
+    }
+    for (const b of books) {
+      html += `<div class="libbook">
+        <span class="nm" title="${esc(b.path)}">${fileIcon(b.name)} ${esc(b.name)}</span>
+        ${statusChip(b, cfg)}
+        ${grButton(b, cfg)}
+        <span class="chip">${(b.size / 1048576).toFixed(1)} MB</span>
+        <button class="mv" data-mv="${esc(b.path)}" title="Move to another folder">⇱</button>
+        <button class="get" data-get="${esc(b.path)}" title="Download to this computer">⬇</button>
+        <button class="x" data-del="${esc(b.path)}" title="${esc(cfg.delTitle)}">✕</button>
+      </div>`;
+    }
+    $(cfg.list).innerHTML = html;
+
+    $(cfg.list).querySelectorAll("[data-open]").forEach(row => {
+      row.onclick = () => { ex.at = row.dataset.open; ex.render(); };
+    });
+    $(cfg.list).querySelectorAll("button[data-st]").forEach(btn => {
+      btn.onclick = (ev) => { if (ev && ev.stopPropagation) ev.stopPropagation();
+                              askStatus(ex, btn.dataset.st); };
+    });
+    $(cfg.list).querySelectorAll("button[data-gr]").forEach(btn => {
+      btn.onclick = (ev) => { if (ev && ev.stopPropagation) ev.stopPropagation();
+                              goodreadsBook(btn.dataset.gr); };
+    });
+    $(cfg.list).querySelectorAll("button[data-mv]").forEach(btn => {
+      // a folder row is itself clickable, so the button must not open it as well
+      btn.onclick = (ev) => { if (ev && ev.stopPropagation) ev.stopPropagation();
+                              askMove(ex, btn.dataset.mv); };
+    });
+    $(cfg.list).querySelectorAll("button[data-get]").forEach(btn => {
+      btn.onclick = async () => {
+        btn.disabled = true;
+        try {
+          await api(cfg.getUrl, {path: btn.dataset.get});
+          toast(cfg.getToast);
+          poll();
+        } catch (e) { btn.disabled = false; message(e.message, "err"); }
+      };
+    });
+    // One handler for both kinds of delete. They are separate attributes on
+    // separate rows, so binding them in two passes would work - but the second
+    // pass would silently replace the first for anything matching both, and a
+    // delete button that quietly stops working is not a thing to risk.
+    $(cfg.list).querySelectorAll("button[data-del], button[data-delfolder]")
+      .forEach(btn => {
+        btn.onclick = async (ev) => {
+          if (ev && ev.stopPropagation) ev.stopPropagation();  // not "open folder"
+          const folder = btn.dataset.delfolder;
+          const path = folder || btn.dataset.del;
+          if (!path) return;
+          const n = Number(btn.dataset.count || 0);
+          const name = path.split("/").pop();
+          // for a folder, say the number out loud: it looks small collapsed,
+          // and this takes everything nested inside it too
+          const ask = folder
+            ? `Delete the folder “${name}” and ${n} book${n === 1 ? "" : "s"} `
+              + `inside it?\n\nThis cannot be undone.`
+            : cfg.delConfirm;
+          if (!confirm(ask)) return;
+          btn.disabled = true;
+          try {
+            ex.render(await api(cfg.delUrl, {path}));
+            if (folder) toast(`Deleted “${name}” and ${n} book${n === 1 ? "" : "s"}`);
+          } catch (e) { btn.disabled = false; message(e.message, "err"); }
+        };
+      });
+  };
+
+  ex.newFolder = async () => {
+    const name = prompt(`New folder inside ${ex.at || cfg.rootLabel}:`, "");
+    if (name === null || !name.trim()) return;
+    try {
+      ex.render(await api(cfg.mkdirUrl, {parent: ex.at, name}));
+      toast(`Created “${name.trim()}”`);
+    } catch (e) { message(e.message, "err"); }
+  };
+
+  ex.addBooks = async () => {
+    try {
+      const data = await api(cfg.addUrl, {parent: ex.at});
+      if (data.cancelled) return;
+      ex.render(data);
+      toast(`Adding ${data.added} book${data.added === 1 ? "" : "s"}\u2026`);
+      poll(true);
+    } catch (e) { message(e.message, "err"); }
+  };
+
+  ex.moveTo = async (path, to) => {
+    try {
+      ex.render(await api(cfg.moveUrl, {path, to}));
+      toast(`Moved to ${to || cfg.rootLabel}`);
+    } catch (e) { message(e.message, "err"); }
+  };
+
+  ex.crumbs = () => {
+    const parts = ex.at.split("/").filter(Boolean);
+    let html = `<button data-to="">${esc(cfg.rootLabel)}</button>`, at = "";
+    parts.forEach((part, i) => {
+      at += "/" + part;
+      html += `<span class="sep">›</span>` + (i === parts.length - 1
+        ? `<span class="here">${esc(part)}</span>`
+        : `<button data-to="${esc(at)}">${esc(part)}</button>`);
+    });
+    $(cfg.crumbs).innerHTML = html;
+    $(cfg.crumbs).querySelectorAll("button[data-to]").forEach(btn => {
+      btn.onclick = () => { ex.at = btn.dataset.to; ex.render(); };
+    });
+  };
+
+  return ex;
+}
+
+const LIBRARY = makeExplorer({
+  list: "libList", crumbs: "libCrumbs", count: "libCount",
+  rootLabel: "☁ Library", url: "/api/library",
+  getUrl: "/api/library/download", delUrl: "/api/library/delete",
+  mkdirUrl: "/api/library/mkdir", moveUrl: "/api/library/move",
+  addUrl: "/api/library/add",
+  getToast: "Downloading from your library",
+  delTitle: "Remove from the library",
+  delConfirm: "Remove this book from your Dropbox library?",
+  loading: "Reading your library…",
+  notReady: "Dropbox is not connected. Open the Settings window to set it up.",
+  emptyRoot: 'Nothing here yet. Set "Save to" to the library and download something.',
+});
+
+const KOREADER = makeExplorer({
+  list: "korList", crumbs: "korCrumbs", count: "korCount",
+  rootLabel: "📱 KOReader", url: "/api/koreader/list",
+  getUrl: "/api/koreader/download", delUrl: "/api/koreader/delete",
+  mkdirUrl: "/api/koreader/mkdir", moveUrl: "/api/koreader/move",
+  addUrl: "/api/koreader/add", statusUrl: "/api/koreader/status",
+  getToast: "Copying from your reader",
+  delTitle: "Delete from the reader",
+  delConfirm: "Delete this book from the reader?\n\n" +
+              "Its reading position goes with it. Nothing in your library is touched.",
+  loading: "Reading your reader…",
+  notReady: "No reader set up yet. Add its address in the Settings window.",
+  emptyRoot: "Nothing on your reader yet. Use Compare to send books across.",
+});
+
+// Setting a status writes to the device, so the dialog says so plainly and the
+// percentage box only appears for the one status that needs a number.
+function askStatus(ex, path) {
+  const book = ex.data.books.find(b => b.path === path);
+  if (!book) return;
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  $("stWhat").textContent = `“${name}” is ${STATUS_LABEL[book.status]
+    ? STATUS_LABEL[book.status].title.toLowerCase() : "not tracked"}.`;
+  const send = async (status, percent) => {
+    if (status === "unread" && !confirm(
+        `Reset “${name}”?\n\nThis clears its reading position, bookmarks and ` +
+        `highlights on the device, the same as KOReader\u2019s own Reset. ` +
+        `The book itself is kept.`)) return;
+    $("statusModal").classList.remove("open");
+    try {
+      ex.render(await api(ex.cfg.statusUrl, {path, status, percent}));
+      toast(status === "unread" ? `Reset “${name}”`
+        : `Marked ${STATUS_LABEL[status]
+            ? STATUS_LABEL[status].title.toLowerCase() : status}`);
+    } catch (e) { message(e.message, "err"); }
+  };
+
+  $("statusModal").querySelectorAll("button[data-set]").forEach(btn => {
+    // putting a book on hold must not throw away how far through it you were,
+    // so that one keeps whatever progress KOReader already recorded
+    btn.onclick = () => send(btn.dataset.set,
+      btn.dataset.set === "finished" ? 100
+      : btn.dataset.set === "abandoned" ? Math.round((book.percent || 0) * 100)
+      : 0);
+  });
+  $("statusModal").classList.add("open");
+}
+$("stClose").onclick = () => $("statusModal").classList.remove("open");
+$("statusModal").onclick = (ev) => {
+  if (ev.target === $("statusModal")) $("statusModal").classList.remove("open");
+};
+
+// Where a book or folder can go: every folder in this collection, indented, with
+// the ones that would swallow it (itself, anything inside it) and the one it is
+// already in ruled out rather than hidden - so the list always looks the same.
+function askMove(ex, path) {
+  const inside = path + "/";
+  const from = path.slice(0, path.lastIndexOf("/"));
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  const spots = [{path: "", name: ex.cfg.rootLabel, depth: 0}].concat(
+    ex.data.folders
+      .filter(f => f.path !== path && !f.path.startsWith(inside))
+      .map(f => ({path: f.path, name: f.name,
+                  depth: f.path.split("/").length - 1})));
+
+  $("moveWhat").textContent = `“${name}” is in ${from || ex.cfg.rootLabel}.`;
+  $("moveList").innerHTML = spots.map(sp => `<button data-to="${esc(sp.path)}"
+      ${sp.path === from ? "disabled" : ""}>
+      <span class="depth">${"\u00a0\u00a0".repeat(sp.depth)}${sp.depth ? "\u2514 " : ""}</span>
+      ${esc(sp.name)}${sp.path === from ? " (already here)" : ""}
+    </button>`).join("");
+  $("moveList").querySelectorAll("button[data-to]").forEach(btn => {
+    btn.onclick = async () => {
+      $("moveModal").classList.remove("open");
+      await ex.moveTo(path, btn.dataset.to);
+    };
+  });
+  $("moveModal").classList.add("open");
+}
+$("moveClose").onclick = () => $("moveModal").classList.remove("open");
+$("moveModal").onclick = (ev) => {
+  if (ev.target === $("moveModal")) $("moveModal").classList.remove("open");
+};
+
+// named handles for each collection, so the rest of the page (and the tests)
+// never has to know they are two instances of the same thing
+function loadLibrary(refresh) { return LIBRARY.load(refresh); }
+function renderLibrary(data) { return LIBRARY.render(data); }
+function loadKOReader(refresh) { return KOREADER.load(refresh); }
+function renderKOReader(data) { return KOREADER.render(data); }
+
+$("libRefresh").onclick = () => LIBRARY.load(true);
+$("korRefresh").onclick = () => KOREADER.load(true);
+$("libNew").onclick = () => LIBRARY.newFolder();
+$("korNew").onclick = () => KOREADER.newFolder();
+$("libAdd").onclick = () => LIBRARY.addBooks();
+$("korAdd").onclick = () => KOREADER.addBooks();
+
+// ---------- syncing with KOReader ----------
+// Two lists, both ticked by default, and nothing moves until you say so. The
+// server decides what differs; this only presents it and reports progress.
+let SYNCPLAN = {to_koreader: [], to_library: []};
+let syncTimer = null;
+
+function openSync(open) {
+  $("syncModal").classList[open ? "add" : "remove"]("open");
+  if (!open) { clearTimeout(syncTimer); syncTimer = null; }
+}
+$("syncClose").onclick = () => openSync(false);
+$("syncModal").onclick = (ev) => { if (ev.target === $("syncModal")) openSync(false); };
+
+// the same comparison whichever side you start from, so one function and two
+// buttons rather than two nearly-identical handlers
+async function compareWithKOReader(btn) {
+  // Comparing needs both halves. If one was never set up, take them to the pane
+  // that fixes it rather than reporting a failure they cannot act on.
+  // library_set is the precise answer; dropbox_connected is the older one that
+  // means the same thing here, and keeps this working against a status payload
+  // that predates the distinction
+  if (!(STATUS.library_set || STATUS.dropbox_connected)) {
+    toast("Set up your cloud library first - opening its settings");
+    return settingsAt("library");
+  }
+  if (!STATUS.koreader_set) {
+    toast("Set up your KOReader device first - opening its settings");
+    return settingsAt("koreader");
+  }
+  $(btn).disabled = true;
+  // Open first, then fill. Comparing reads both collections, which takes a few
+  // seconds - waiting for that before showing anything looked like the button
+  // had not worked.
+  showSyncBusy();
+  openSync(true);
+  try {
+    SYNCPLAN = await api("/api/koreader/scan?refresh=1");
+    renderSyncPlan();
+  } catch (e) {
+    openSync(false);
+    message(e.message, "err");
+  }
+  $(btn).disabled = false;
+}
+
+function showSyncBusy() {
+  const busy = `<div class="empty"><span class="spinner"></span>Looking…</div>`;
+  $("syncBar").hidden = true;      // a fresh comparison, not a run in progress
+  $("syncSummary").textContent = "Comparing your library with your KOReader…";
+  $("syncToKor").innerHTML = busy;
+  $("syncToLib").innerHTML = busy;
+  $("syncToKorCount").textContent = "";
+  $("syncToLibCount").textContent = "";
+  $("syncNote").textContent = "";
+  $("syncGo").disabled = true;
+  $("syncAll").disabled = true;
+}
+$("korCompare").onclick = () => compareWithKOReader("korCompare");
+$("libCompare").onclick = () => compareWithKOReader("libCompare");
+
+// ---------- Goodreads, one book at a time ----------
+// The whole flow starts from a book. Signing in, if it is needed at all,
+// happens inside the first step rather than as a separate setting.
+let GRBOOK = {path: "", rating: 0, plan: null};
+
+function openGrBook(open) {
+  $("grBook").classList[open ? "add" : "remove"]("open");
+}
+$("grBookClose").onclick = () => openGrBook(false);
+$("grDone").onclick = () => openGrBook(false);
+$("grBook").onclick = (ev) => { if (ev.target === $("grBook")) openGrBook(false); };
+
+function paintStars(n) {
+  GRBOOK.rating = n;
+  $("grStars").querySelectorAll("[data-star]").forEach(b => {
+    const on = Number(b.dataset.star) <= n;
+    b.textContent = on ? "★" : "☆";
+    b.classList[on ? "add" : "remove"]("on");
+  });
+  $("grStarNote").textContent = n ? `${n} of 5 — press again to clear` : "optional";
+}
+$("grStars").querySelectorAll("[data-star]").forEach(b => {
+  b.onclick = () => {
+    const n = Number(b.dataset.star);
+    paintStars(GRBOOK.rating === n ? 0 : n);   // pressing the same star clears it
+  };
+});
+
+async function goodreadsBook(path) {
+  GRBOOK = {path, rating: 0, plan: null};
+  $("grStep1").hidden = true;
+  $("grStep2").hidden = true;
+  $("grBookWhat").innerHTML =
+    `<span class="spinner"></span> Opening Goodreads… if you are not signed in,
+     a window will appear for that and this carries on by itself.`;
+  openGrBook(true);
+
+  let found;
+  try {
+    found = await api("/api/goodreads/find", {path});
+  } catch (e) {
+    $("grBookWhat").textContent = e.message;
+    return;
+  }
+
+  GRBOOK.plan = found.plan;
+  const b = found.book;
+  $("grBookTitle").textContent = "📖 " + b.title;
+  $("grBookWhat").textContent = b.status === "finished"
+    ? "Finished on your reader."
+    : `${Math.round(b.percent * 100)}% through on your reader.`;
+
+  $("grPick").innerHTML = (found.rows || []).map(r =>
+    `<option value="${esc(r.book_id)}"${r.book_id === found.suggest ? " selected" : ""}
+      >${esc(r.title)}${r.author ? " — " + esc(r.author) : ""}</option>`).join("")
+    || `<option value="">nothing found on Goodreads</option>`;
+  $("grPickNote").textContent = found.remembered
+    ? "You confirmed this one before."
+    : "Check this is the right edition — it is remembered afterwards.";
+
+  // a rating only makes sense once you have finished it
+  $("grRateBox").hidden = b.status !== "finished";
+  paintStars(found.rating_now || 0);
+  if (found.rating_now) $("grStarNote").textContent = `${found.rating_now} of 5 already`;
+
+  const plan = found.plan || {};
+  $("grPlanNote").textContent = plan.nothing
+    ? (b.status === "finished" ? "Already on your Read shelf." : "Already up to date.")
+    : "Will " + plan.why + ".";
+  $("grDo").textContent = plan.nothing ? "Update anyway" : "Update Goodreads";
+  $("grDo").disabled = !found.suggest && !(found.rows || []).length;
+  $("grStep1").hidden = false;
+}
+
+$("grDo").onclick = async () => {
+  const btn = $("grDo");
+  btn.disabled = true;
+  const was = btn.textContent;
+  btn.innerHTML = `<span class="spinner"></span> Updating…`;
+  try {
+    const out = await api("/api/goodreads/push", {
+      path: GRBOOK.path, book_id: $("grPick").value, rating: GRBOOK.rating,
+    });
+    $("grResult").textContent = "✔ " + (out.did || []).join(", ") + ".";
+    $("grStep1").hidden = true;
+    $("grStep2").hidden = false;
+  } catch (e) {
+    message(e.message, "err");
+  } finally {
+    btn.textContent = was;
+    btn.disabled = false;
+  }
+};
+
+function syncRows(where, items, label) {
+  if (!items.length) {
+    $(where).innerHTML = `<div class="empty">Nothing to send — ${esc(label)} has them all.</div>`;
+    return;
+  }
+  $(where).innerHTML = items.map((it, i) => `<div class="syncrow" data-row="${where}:${i}">
+      <input type="checkbox" checked data-pick="${esc(it.path)}">
+      <span class="nm" title="${esc(it.dest)}">${fileIcon(it.name)} ${esc(it.name)}
+        <span class="where">→ ${esc(it.dest)}</span></span>
+      <span class="chip">${(it.size / 1048576).toFixed(1)} MB</span>
+      <span class="state"></span>
+    </div>`).join("");
+  $(where).querySelectorAll("input[data-pick]").forEach(box => {
+    box.onchange = updateSyncButtons;
+  });
+}
+
+function renderSyncPlan() {
+  const k = SYNCPLAN.to_koreader || [], l = SYNCPLAN.to_library || [];
+  const mb = (list) => (list.reduce((n, i) => n + (i.size || 0), 0) / 1048576).toFixed(1);
+  $("syncToKorCount").textContent = k.length ? `${k.length} \u00b7 ${mb(k)} MB` : "none";
+  $("syncToLibCount").textContent = l.length ? `${l.length} \u00b7 ${mb(l)} MB` : "none";
+  syncRows("syncToKor", k, "your reader");
+  syncRows("syncToLib", l, "your library");
+  $("syncSummary").textContent = (k.length || l.length)
+    ? `${SYNCPLAN.same} book${SYNCPLAN.same === 1 ? "" : "s"} already on both sides.`
+    : `Both sides match \u2014 ${SYNCPLAN.same} book${SYNCPLAN.same === 1 ? "" : "s"}, nothing to do.`;
+  $("syncNote").textContent = SYNCPLAN.dev
+    ? "Developer mode is on \u2014 a sync will report what it would move and copy nothing."
+    : "";
+  updateSyncButtons();
+}
+
+function syncPicked() {
+  const of = (where) => Array.from($(where).querySelectorAll("input[data-pick]"))
+    .filter(b => b.checked).map(b => b.dataset.pick);
+  return {to_koreader: of("syncToKor"), to_library: of("syncToLib")};
+}
+
+function updateSyncButtons() {
+  const picked = syncPicked();
+  const n = picked.to_koreader.length + picked.to_library.length;
+  $("syncGo").disabled = n === 0;
+  $("syncGo").textContent = n ? `Sync ${n} book${n === 1 ? "" : "s"}` : "Sync selected";
+  $("syncAll").hidden = !((SYNCPLAN.to_koreader || []).length +
+                          (SYNCPLAN.to_library || []).length);
+  // it is disabled while the comparison is still being made, so this is where
+  // it comes back - the same place every other button state is decided
+  $("syncAll").disabled = false;
+}
+
+async function startSync(all) {
+  const picked = all
+    ? {to_koreader: (SYNCPLAN.to_koreader || []).map(i => i.path),
+       to_library: (SYNCPLAN.to_library || []).map(i => i.path)}
+    : syncPicked();
+  if (!picked.to_koreader.length && !picked.to_library.length) return;
+  $("syncGo").disabled = $("syncAll").disabled = true;
+  try {
+    await api("/api/koreader/sync", picked);
+    pollSync();
+  } catch (e) {
+    message(e.message, "err");
+    $("syncGo").disabled = $("syncAll").disabled = false;
+  }
+}
+$("syncAll").onclick = () => startSync(true);
+$("syncGo").onclick = () => startSync(false);
+
+// One bar for the whole run. Per-book percentages tell you about a book; this
+// tells you whether to wait or go and do something else - which is the question
+// actually being asked while forty files copy across.
+function renderSyncTotal(items, running) {
+  items = items || [];
+  if (!items.length) { $("syncBar").hidden = true; return; }
+  $("syncBar").hidden = false;
+
+  const settled = (i) => ["done", "error", "skipped"].includes(i.status);
+  // measured in bytes, so one large book does not count the same as one tiny
+  // one - falling back to counting files when sizes are unknown
+  const total = items.reduce((n, i) => n + (i.total || 0), 0);
+  const moved = items.reduce(
+    (n, i) => n + (settled(i) ? (i.total || 0) : (i.done || 0)), 0);
+  const finished = items.filter(settled).length;
+  const pct = total ? Math.min(100, Math.round(moved * 100 / total))
+                    : Math.round(finished * 100 / items.length);
+
+  $("syncFill").style.width = pct + "%";
+  $("syncBarPct").textContent = pct + "%";
+  const failed = items.filter(i => i.status === "error").length;
+  $("syncBarWhat").textContent =
+    (running ? `Copying ${finished + 1} of ${items.length}`
+             : `${finished} of ${items.length} done`)
+    + (failed ? ` · ${failed} failed` : "")
+    + (total ? ` · ${mb(moved)} of ${mb(total)}` : "");
+}
+
+async function pollSync() {
+  try {
+    const data = await api("/api/koreader/job");
+    for (const item of data.items) {
+      const row = Array.from(document.querySelectorAll(".syncrow"))
+        .find(r => (r.querySelector("input[data-pick]") || {}).dataset &&
+                    r.querySelector("input[data-pick]").dataset.pick === item.path);
+      if (!row) continue;
+      row.className = "syncrow " + (item.status === "done" ? "done"
+                                  : item.status === "error" ? "error" : "");
+      const pct = item.total ? Math.floor(item.done * 100 / item.total) : 0;
+      row.querySelector(".state").textContent =
+        item.status === "done" ? "\u2713 done"
+        : item.status === "error" ? "failed"
+        : item.status === "skipped" ? "skipped"
+        : item.status === "copying" ? pct + "%" : "waiting";
+      if (item.error) row.querySelector(".nm").title = item.error;
+    }
+    renderSyncTotal(data.items, data.running);
+    if (data.running) { syncTimer = setTimeout(pollSync, 700); return; }
+    $("syncGo").disabled = $("syncAll").disabled = false;
+    if (data.note) toast(data.note);
+    KOREADER.load(true);
+    loadLibrary(true);
+  } catch (e) { syncTimer = setTimeout(pollSync, 2000); }
+}
+
+// ---------- search ----------
+$("searchForm").onsubmit = async (ev) => {
+  ev.preventDefault();
+  if (!STATUS.logged_in && !STATUS.slow_ready) {
+    toast(STATUS.slow_why || "Set up an account in ⚙ Settings", "err"); return;
+  }
+  const q = $("q").value.trim();
+  if (!q) return;
+  $("searchBtn").disabled = true;
+  $("searchBtn").innerHTML = `<span class="spinner"></span> Searching`;
+  clearResults();
+  $("results").innerHTML =
+    `<div class="empty working"><span class="spinner"></span>Searching \u2026</div>`;
+  try {
+    const data = await api("/api/search", {
+      q, ext: $("ext").value, lang: $("lang").value,
+      sort: $("sort").value, limit: +$("limit").value,
+    });
+    lastBatchKey = "";   // these results supersede any batch on screen
+    if (!data.results.length) toast("No results");
+    renderResults(data.results);
+  } catch (e) { $("results").innerHTML = ""; message(e.message, "err"); }
+  $("searchBtn").disabled = false;
+  $("searchBtn").textContent = "Search";
+};
+
+function clearResults() {
+  $("results").innerHTML = "";
+  $("resultsHead").hidden = true;
+  $("batchProgress").textContent = "";
+  SHOWN = [];
+  dismissedBatchKey = lastBatchKey;   // remember it so polling leaves it gone
+  lastBatchKey = "";
+}
+$("clearResultsBtn").onclick = clearResults;
+
+// ---------- swapping a list-search pick for one of its runners-up ----------
+function openAlts(md5) {
+  const others = ALTS[md5] || [];
+  if (!others.length) return;
+  ALT_FOR = md5;
+  const shown = SHOWN.find(r => r.md5 === md5);
+  $("altFor").textContent = shown
+    ? `Instead of “${shown.title}” — the most-downloaded match for your title.`
+    : "";
+  // Only one thing to do here. Downloading or queueing straight from this list
+  // would leave the card you were replacing still on screen as the pick, which
+  // reads as though nothing happened - choosing is the whole job of the dialog.
+  $("altList").innerHTML = others.map(r =>
+    resultCard(r, `<button class="primary" data-use="${r.md5}">Use this one</button>`, true)
+  ).join("");
+
+  $("altList").querySelectorAll("button[data-use]").forEach(btn => {
+    btn.onclick = () => useAlt(btn.dataset.use);
+  });
+  $("altList").querySelectorAll(".md5[data-copy]").forEach(el => {
+    el.onclick = () => navigator.clipboard.writeText(el.dataset.copy)
+      .then(() => { const t = el.textContent; el.textContent = "copied";
+                    setTimeout(() => el.textContent = t, 900); });
+  });
+  $("altModal").classList.add("open");
+}
+
+function closeAlts() { $("altModal").classList.remove("open"); }
+$("altClose").onclick = closeAlts;
+$("altModal").onclick = (ev) => { if (ev.target === $("altModal")) closeAlts(); };
+
+function useAlt(md5) {
+  const others = ALTS[ALT_FOR] || [];
+  const picked = others.find(r => r.md5 === md5);
+  const wasAt = SHOWN.findIndex(r => r.md5 === ALT_FOR);
+  if (!picked || wasAt < 0) return closeAlts();
+
+  // the one being replaced joins the runners-up, so the swap is reversible
+  const replaced = SHOWN[wasAt];
+  const rest = others.filter(r => r.md5 !== md5).concat([replaced]);
+  delete ALTS[ALT_FOR];
+  ALTS[md5] = rest;
+
+  const next = SHOWN.slice();
+  next[wasAt] = picked;
+  closeAlts();
+  renderResults(next);
+  toast(`Using “${picked.title}” instead`);
+}
+
+// Queue everything on screen and set it going, because "add all and then press
+// the other button" was two steps for one intention. Anything already queued or
+// already on disk is skipped, and the queue's own limit is respected - if it
+// fills up, the ones that fit still download.
+$("queueAllBtn").onclick = async () => {
+  const btn = $("queueAllBtn");
+  const wanted = SHOWN.filter(r => !QUEUED.has(r.md5) && !r.have);
+  if (!wanted.length && !QUEUED.size) {
+    toast("Nothing here to download - it is all on your computer already");
+    return;
+  }
+  btn.disabled = true;
+  const was = btn.textContent;
+
+  let added = 0, full = 0, failed = 0, last = null;
+  for (const r of wanted) {
+    btn.textContent = `Queueing ${added + full + failed + 1} of ${wanted.length}…`;
+    try {
+      last = await api("/api/queue", {md5: r.md5});
+      added++;
+    } catch (e) {
+      // the queue has a ceiling; hitting it is not a failure worth shouting at
+      if (/holds \d+ books/.test(e.message)) full++;
+      else failed++;
+    }
+  }
+  if (last) renderQueue(last.queue, last.running);
+
+  try {
+    btn.textContent = "Starting…";
+    const started = await api("/api/queue/start", {});
+    renderQueue(started.queue, started.running, started);
+    toast(`Downloading ${added || QUEUED.size} book${
+            (added || QUEUED.size) === 1 ? "" : "s"}`
+          + (full ? ` - ${full} did not fit in the queue` : "")
+          + (failed ? `, ${failed} could not be added` : ""),
+          (full || failed) ? "err" : undefined);
+  } catch (e) {
+    message(e.message, "err");
+  } finally {
+    btn.textContent = was;
+    btn.disabled = false;
+  }
+};
+
+// One card, used both in the results list and in the "other matches" dialog, so
+// an alternative is shown exactly as the pick it would replace - same cover,
+// same chips, same counts - and you are comparing like with like.
+function resultCard(r, actions, onlyActions) {
+    const chips = [
+      r.ext ? `<span class="chip ext ext-${esc(r.ext.toLowerCase())}">${esc(r.ext.toUpperCase())}</span>` : "",
+      r.size ? `<span class="chip">${esc(r.size)}</span>` : "",
+      r.language ? `<span class="chip">${esc(r.language)}</span>` : "",
+      r.year ? `<span class="chip">${esc(r.year)}</span>` : "",
+      r.downloads != null
+        ? `<span class="chip dl" title="Total downloads of this file on the archive">↓ ${r.downloads.toLocaleString()} downloads</span>`
+        : `<span class="chip none" title="The archive did not report a download count for this file">↓ no count</span>`,
+      r.stars ? `<span class="chip">★ ${r.stars}</span>` : "",
+      r.issues ? `<span class="chip" style="color:var(--bad)">⚠ ${r.issues}</span>` : "",
+      r.partial ? `<span class="chip none" title="The archive listed this under &quot;partial matches&quot; - it does not fully match your search or filters">~ partial match</span>` : "",
+      r.have ? `<span class="chip got" title="${esc(r.have)}">✓ already downloaded</span>` : "",
+      r.in_library ? `<span class="chip got" title="${esc(r.in_library)}">☁ in your library</span>` : "",
+    ].join("");
+    const href = "https://" + STATUS.domain + "/md5/" + r.md5;
+    // through our own server rather than straight from the image host: the app
+    // window blocks third-party image requests before the page sees them
+    const cover = r.cover
+      ? `<img class="cover" src="/api/cover?u=${encodeURIComponent(r.cover)}"
+              referrerpolicy="no-referrer" loading="lazy"
+              onerror="this.replaceWith(Object.assign(document.createElement('div'),
+                       {className:'cover ph',textContent:'📘'}))">`
+      : `<div class="cover ph">📘</div>`;
+    return `<div class="card result">
+      ${cover}
+      <div class="body">
+        <p class="title"><a href="${href}" target="_blank" rel="noreferrer">${esc(r.title)}</a></p>
+        <div class="author">${esc(r.author)}${r.publisher ? " — " + esc(r.publisher) : ""}</div>
+        <div class="chips">${chips}</div>
+        ${r.description ? `<div class="blurb">${esc(r.description)}</div>` : ""}
+        <div class="actions">
+          ${onlyActions ? "" : `
+          <button class="${r.have ? "" : "primary"}" data-md5="${r.md5}"
+                  data-have="${r.have ? "1" : ""}">${r.have ? "Download again" : "Download"}</button>
+          <button data-queue="${r.md5}">＋ Add to queue</button>`}
+          ${actions || ""}
+          <span class="md5" title="click to copy" data-copy="${r.md5}">${r.md5}</span>
+        </div>
+      </div>
+    </div>`;
+}
+
+// The same buttons work wherever a card is shown - in the results list or
+// inside the other-matches dialog - so this takes the container to wire.
+function wireResultButtons(where) {
+  where.querySelectorAll("button[data-md5]").forEach(btn => {
+    btn.onclick = async () => {
+      if (btn.dataset.have && !confirm(
+            "You already have this file. Download it again and spend a fast credit?")) return;
+      btn.disabled = true;
+      btn.innerHTML = `<span class="spinner"></span> Starting`;
+      try {
+        await api("/api/download", {md5: btn.dataset.md5, force: !!btn.dataset.have});
+        poll(true);          // the panel takes the button over from here
+      } catch (e) {
+        btn.disabled = false; btn.textContent = "Download";
+        message(e.message, "err");
+      }
+    };
+  });
+  where.querySelectorAll("button[data-alts]").forEach(btn => {
+    btn.onclick = () => openAlts(btn.dataset.alts);
+  });
+  where.querySelectorAll("button[data-queue]").forEach(btn => {
+    btn.onclick = async () => {
+      btn.disabled = true;
+      try {
+        const data = await api("/api/queue", {md5: btn.dataset.queue});
+        renderQueue(data.queue, data.running);   // this sets the button state
+      } catch (e) { btn.disabled = false; message(e.message, "err"); }
+    };
+  });
+  where.querySelectorAll(".md5[data-copy]").forEach(el => {
+    el.onclick = () => navigator.clipboard.writeText(el.dataset.copy)
+      .then(() => { const t = el.textContent; el.textContent = "copied";
+                    setTimeout(() => el.textContent = t, 900); });
+  });
+}
+
+function renderResults(results) {
+  SHOWN = results;                 // what "add all" would queue
+  $("resultsHead").hidden = results.length === 0;
+  $("resultsCount").textContent =
+    results.length + (results.length === 1 ? " result" : " results");
+  $("results").innerHTML = results.map(r => {
+    const spare = (ALTS[r.md5] || []).length;
+    // only offered where there is something to swap to, which means the list
+    // search - an ordinary search shows you every hit already
+    const swap = spare
+      ? `<button data-alts="${r.md5}" title="This was the most-downloaded match">
+           ⇄ ${spare} other match${spare === 1 ? "" : "es"}</button>`
+      : "";
+    return resultCard(r, swap);
+  }).join("");
+
+  wireResultButtons($("results"));
+  // "Add all" is only worth offering when there is more than one to add, and
+  // only for the ones not already queued or already on disk
+  const addable = () => SHOWN.filter(r => !QUEUED.has(r.md5) && !r.have);
+  $("queueAllBtn").hidden = addable().length < 2;
+  syncQueueButtons();        // a re-search must not forget what is already queued
+  syncDownloadButtons(LAST_JOBS); // nor that one of them is downloading now
+}
+
+// ---------- batch: a list of titles ----------
+// the hits are shown in the normal results list, so a batch looks and behaves
+// exactly like a search - nothing is queued or downloaded on your behalf
+let lastBatchKey = "";
+let dismissedBatchKey = "";        // a batch you cleared away, not to be repainted
+const QUEUE_PREVIEW = 6;           // queued files shown before "show N more"
+let queueExpanded = false;
+
+function renderBatch(b) {
+  if (!b) return;
+  const btn = $("batchBtn");
+  btn.disabled = b.running || !(STATUS.logged_in || STATUS.slow_ready);
+  btn.textContent = b.running ? "Searching…" : "Find best match for each";
+  $("batchProgress").textContent = b.total
+    ? `${b.done}/${b.total} searched` + (b.running ? "" : " · done")
+    : "";
+
+  // Results now appear as each title is found, so the header would otherwise
+  // read like a finished search while half the list is still being looked up.
+  // This stays put, at the top of the results, until the whole run is done.
+  const searching = !!b.running && !!b.total;
+  $("stillSearching").hidden = !searching;
+  if (searching) {
+    const left = Math.max(0, b.total - b.done);
+    $("stillSearchingText").textContent =
+      `still searching — ${b.done} of ${b.total} done` +
+      (left ? `, ${left} to go` : "");
+  }
+
+  const rows = b.results || [];
+  // only repaint when the batch actually changed, or polling would wipe out
+  // button states (and any results from a search you ran since)
+  const key = b.running + "|" + rows.map(r => r.found ? r.result.md5 : r.name).join(",");
+  // "already showing" and "you cleared this away" both mean leave it alone. The
+  // clear used to only forget what was on screen, which made the very next poll
+  // decide the batch was new and paint it straight back.
+  if (!rows.length || key === lastBatchKey || key === dismissedBatchKey) return;
+  lastBatchKey = key;
+
+  // remember each title's runners-up against the one being shown, so the card
+  // can offer to swap without going back to the site
+  ALTS = {};
+  rows.filter(r => r.found).forEach(r => {
+    if ((r.others || []).length) ALTS[r.result.md5] = r.others;
+  });
+  renderResults(rows.filter(r => r.found).map(r => r.result));
+
+  // A title the site has nothing for and a title that failed to get asked are
+  // very different, and only one of them is worth retrying. Saying "no match"
+  // for both sent people looking for a book that was there all along.
+  // Only once, at the end. Results now arrive one at a time, so summarising on
+  // every update announced "Found 7 of 7" over and over - counting what had
+  // been found against itself rather than against the list you asked for.
+  if (b.running) return;
+
+  const misses = rows.filter(r => !r.found);
+  const failed = misses.filter(r => r.error && r.error !== "no results");
+  const absent = misses.filter(r => !failed.includes(r));
+  const parts = [];
+  if (absent.length) parts.push("no match for: " + absent.map(r => r.name).join(", "));
+  if (failed.length) parts.push("could not search: " + failed.map(r => r.name).join(", ")
+                                + ` (${failed[0].error})`);
+  // out of the number of titles you gave, not the number that came back
+  toast(`Found ${rows.length - misses.length} of ${b.total || rows.length}`
+          + (parts.length ? " \u2014 " + parts.join("; ") : ""),
+        misses.length ? "err" : undefined,
+        misses.length ? 9000 : undefined);
+}
+
+$("batchBtn").onclick = async () => {
+  const names = $("batchNames").value;
+  if (!names.trim()) { toast("Paste some titles first, one per line", "err"); return; }
+  $("batchBtn").disabled = true;
+  $("batchBtn").innerHTML = `<span class="spinner"></span> Looking each one up`;
+  clearResults();
+  $("results").innerHTML =
+    `<div class="empty working"><span class="spinner"></span>Looking up each title \u2026</div>`;
+  try {
+    renderBatch(await api("/api/batch", {
+      names, ext: $("ext").value, lang: $("lang").value,
+      limit: Number($("limit").value) || 5,
+    }).then(d => d.batch));
+    poll(true);
+  } catch (e) {
+    $("results").innerHTML = "";
+    message(e.message, "err");
+  }
+  $("batchBtn").disabled = false;
+  $("batchBtn").textContent = "Find best match for each";
+};
+
+// ---------- queue ----------
+let QUEUED = new Set();
+
+// the result cards outlive the queue, so their buttons are driven by the queue
+// contents rather than by whatever was clicked - otherwise removing an item
+// leaves its button stuck on "Queued" until the next search
+function syncQueueButtons() {
+  document.querySelectorAll("button[data-queue]").forEach(btn => {
+    const queued = QUEUED.has(btn.dataset.queue);
+    btn.disabled = queued;
+    btn.textContent = queued ? "✓ Queued" : "＋ Add to queue";
+  });
+}
+
+let queueWasRunning = false;
+
+function renderQueue(items, running, extra) {
+  items = items || [];
+  extra = extra || {};
+
+  // finished a run? tell them, even if the window is behind something else
+  if (queueWasRunning && !running) notifyDone();
+  queueWasRunning = running;
+  QUEUED = new Set(items.map(q => q.md5));
+  syncQueueButtons();
+  $("queueSection").hidden = items.length === 0 && !running;
+  $("queueCount").textContent = items.length + (items.length === 1 ? " file" : " files");
+
+  const start = $("startQueueBtn");
+  start.disabled = running || items.length === 0;
+  start.textContent = running ? "Downloading…" : "⬇ Download all";
+  $("clearQueueBtn").disabled = running;
+
+  // Running out of fast credits is not a problem any more - the queue simply
+  // carries on the slow way. So it says what will happen rather than warning
+  // about something that cannot download. Only a genuine stop is a warning.
+  const stuck = (extra.note || "").startsWith("Paused");
+  const warn = extra.note
+    ? `<div class="qnote${stuck ? " warn" : ""}">${esc(extra.note)}</div>`
+    : extra.short_by > 0
+      ? (STATUS.slow_ready
+          ? `<div class="qnote">${extra.short_by} of these will download the slow
+             way - there are not enough fast credits for all of them.</div>`
+          : `<div class="qnote warn">Not enough fast downloads for all of these,
+             and slow downloads are unavailable on this machine.</div>`)
+      : "";
+  // Show a handful and say how many more, rather than letting forty books push
+  // the Downloads panel off the bottom of the sidebar
+  const shown = queueExpanded ? items : items.slice(0, QUEUE_PREVIEW);
+  const hidden = items.length - shown.length;
+  const more = hidden > 0
+    ? `<div class="moreRow"><button data-more="1">show ${hidden} more</button></div>`
+    : (queueExpanded && items.length > QUEUE_PREVIEW
+        ? `<div class="moreRow"><button data-more="0">show fewer</button></div>` : "");
+
+  $("queue").innerHTML = warn + (items.length
+    ? shown.map(q => `<div class="card qitem">
+        <span class="name">${esc(q.title)}</span>
+        ${q.ext ? `<span class="chip ext ext-${esc(q.ext.toLowerCase())}">${esc(q.ext.toUpperCase())}</span>` : ""}
+        ${q.size ? `<span class="chip">${esc(q.size)}</span>` : ""}
+        <button class="x" data-remove="${q.md5}" title="Remove from queue"
+                ${running ? "disabled" : ""}>✕</button>
+      </div>`).join("") + more
+    : `<div class="empty">Queue empty - everything downloaded.</div>`);
+
+  $("queue").querySelectorAll("button[data-more]").forEach(btn => {
+    btn.onclick = () => {
+      queueExpanded = btn.dataset.more === "1";
+      renderQueue(items, running, extra);
+    };
+  });
+
+  $("queue").querySelectorAll("button[data-remove]").forEach(btn => {
+    btn.onclick = async () => {
+      try {
+        const data = await api("/api/queue/remove", {md5: btn.dataset.remove});
+        renderQueue(data.queue, data.running, data);
+      } catch (e) { message(e.message, "err"); }
+    };
+  });
+}
+
+$("startQueueBtn").onclick = async () => {
+  $("startQueueBtn").disabled = true;
+  try {
+    try {
+      if (window.Notification && Notification.permission === "default") {
+        Notification.requestPermission();
+      }
+    } catch (e) { /* ignore */ }
+    const data = await api("/api/queue/start", {});
+    renderQueue(data.queue, data.running, data);
+    poll(true);
+  } catch (e) { message(e.message, "err"); $("startQueueBtn").disabled = false; }
+};
+
+$("clearQueueBtn").onclick = async () => {
+  try {
+    const data = await api("/api/queue/clear", {});
+    renderQueue(data.queue, data.running, data);
+  } catch (e) { message(e.message, "err"); }
+};
+
+// ---------- jobs ----------
+// The card button reads "Downloading" from the moment it is pressed, and until
+// now nothing ever changed it back - the job would finish, the panel would show
+// the file, and the button stayed stuck. Every redraw of the jobs syncs it.
+function syncDownloadButtons(jobs) {
+  const latest = {};
+  for (const j of (jobs || [])) if (j.md5) latest[j.md5] = j;   // a later job wins
+  $("results").querySelectorAll("button[data-md5]").forEach(btn => {
+    const j = latest[btn.dataset.md5];
+    if (!j) return;
+    if (["linking", "downloading", "uploading"].includes(j.status)) {
+      btn.disabled = true;
+      btn.textContent = "Downloading";
+      return;
+    }
+    btn.disabled = false;
+    if (j.status === "done" || j.status === "skipped") {
+      // it is on disk (or in the library) now, so treat it like anything else
+      // we already have: still offered, but it asks before spending a credit
+      btn.dataset.have = "1";
+      btn.classList.remove("primary");
+      btn.textContent = j.status === "done" ? "✓ Downloaded" : "Download again";
+    } else {
+      btn.textContent = btn.dataset.have ? "Download again" : "Download";
+    }
+  });
+}
+
+const LANDED = new Set();   // library jobs already accounted for
+
+// A book that has just been uploaded has to show up in the Library tab without
+// being asked twice - the index is cached, so the tab would otherwise keep
+// showing the collection as it was before the download.
+function watchLibraryArrivals(jobs) {
+  let fresh = "";
+  for (const j of jobs) {
+    if (j.status !== "done" || LANDED.has(j.id)) continue;
+    if (j.library) { LANDED.add(j.id); fresh = "library"; }
+    else if (j.koreader) { LANDED.add(j.id); fresh = "koreader"; }
+  }
+  if (fresh === "library" && MODE === "library") loadLibrary(true);
+  if (fresh === "koreader" && MODE === "koreader") loadKOReader(true);
+}
+
+// Which downloads we have already shown, so a newly started one can be brought
+// into view. With the list capped at about six rows, a new book joining the
+// bottom of a long queue would otherwise start out of sight.
+const SEEN_JOBS = new Set();
+
+function renderJobs(jobs) {
+  jobs = LAST_JOBS = jobs || [];
+  watchLibraryArrivals(jobs);
+
+  const fresh = jobs.some(j => j.id != null && !SEEN_JOBS.has(String(j.id)));
+  jobs.forEach(j => { if (j.id != null) SEEN_JOBS.add(String(j.id)); });
+  if (!jobs.length) {
+    $("jobs").innerHTML = `<div class="empty">Nothing downloading.</div>`;
+    return;
+  }
+  $("jobs").innerHTML = jobs.map(j => {
+    const pct = j.total ? Math.floor(j.done * 100 / j.total) : 0;
+    const unknown = j.status === "linking" || !!j.note ||
+      ((j.status === "downloading" || j.status === "uploading") && !j.total);
+    const num = j.status === "done" ? mb(j.total || j.done)
+      : j.status === "error" ? "failed"
+      : j.status === "uploading" ? "uploading to library…"
+      : j.note ? ""
+      : j.status === "linking" ? "getting link…"
+      : (j.total ? `${pct}% · ${mb(j.done)} / ${mb(j.total)}` : mb(j.done)) +
+        ` · ${j.speed.toFixed(1)} MB/s`;
+    // whatever it is doing right now is the most useful thing to read, and it
+    // is prose - so it belongs on the wide line, never in the figure slot
+    const note = j.status === "error" ? j.error
+               : j.status === "skipped" ? j.error + " - " + j.path
+               : j.note ? j.note
+               : (j.path || "");
+    const canRetry = j.status === "error" || j.status === "skipped";
+    return `<div class="card job ${j.status}">
+      <div class="top">
+        <span class="name">${esc(j.title)}</span>
+        <span class="num">${esc(num)}</span>
+      </div>
+      <div class="bar ${unknown ? "indeterminate" : ""}">
+        <i style="width:${j.status === "done" ? 100 : pct}%"></i>
+      </div>
+      ${note ? `<div class="note">${esc(note)}</div>` : ""}
+      ${j.needs_you ? `<div class="note needsyou">\u270B Solve the captcha in the
+         browser window \u2014 this carries on by itself afterwards.</div>` : ""}
+      ${(canRetry || ["linking", "downloading", "uploading"].includes(j.status))
+        ? `<div class="actions">
+             ${["linking", "downloading", "uploading"].includes(j.status)
+               ? `<button class="ghost" data-cancel="${j.id}">\u2715 Stop</button>` : ""}
+             ${canRetry ? `<button class="ghost retry" data-retry="${j.id}">↻ ${
+               j.status === "skipped" ? "Download anyway" : "Retry"}</button>` : ""}
+           </div>` : ""}
+    </div>`;
+  }).join("");
+
+  syncDownloadButtons(jobs);
+
+  // a download that has just started belongs in view, not below the fold
+  if (fresh) $("jobs").scrollTop = $("jobs").scrollHeight;
+
+  $("jobs").querySelectorAll("button[data-cancel]").forEach(btn => {
+    btn.onclick = async () => {
+      btn.disabled = true;
+      try { await api("/api/jobs/cancel", {id: btn.dataset.cancel}); poll(true); }
+      catch (e) { btn.disabled = false; message(e.message, "err"); }
+    };
+  });
+  $("jobs").querySelectorAll("button[data-retry]").forEach(btn => {
+    btn.onclick = async () => {
+      btn.disabled = true;
+      try { await api("/api/jobs/retry", {id: btn.dataset.retry}); poll(true); }
+      catch (e) { btn.disabled = false; message(e.message, "err"); }
+    };
+  });
+}
+
+async function poll(force) {
+  try {
+    const data = await api("/api/jobs");
+    renderJobs(data.jobs);   // this is what sets LAST_JOBS
+    renderQueue(data.queue, data.running, data);
+    renderBatch(data.batch);
+    if (data.quota) { STATUS.quota = data.quota; renderStatus(); }
+    const active = data.running || (data.batch && data.batch.running) ||
+      LAST_JOBS.some(j => ["linking", "downloading", "uploading"].includes(j.status));
+    clearTimeout(pollTimer);
+    if (active || force) pollTimer = setTimeout(poll, 700);
+  } catch (e) { /* server restarting; try again shortly */ clearTimeout(pollTimer);
+                pollTimer = setTimeout(poll, 2000); }
+}
+
+$("clearBtn").onclick = async () => { await api("/api/jobs/clear", {}); poll(); };
+
+// the server logs in at startup on a background thread, so the first render can
+// land mid-login; follow it until it settles one way or the other
+let loginChecks = 0;
+async function watchLogin() {
+  // the quota is read from the account page a moment AFTER login succeeds, so
+  // stopping at logged_in means it never arrives
+  const settled = !STATUS.has_key || STATUS.login_error ||
+                  (STATUS.logged_in && STATUS.quota);
+  if (settled) return;
+  if (loginChecks++ > 25) return;
+  try { applyStatus(await api("/api/status")); } catch (e) { /* retry */ }
+  setTimeout(watchLogin, 1000);
+}
+
+setMode(false);   // single source of truth for which panel shows
+renderStatus();
+showSettingsPane("account");   // a pane has to be showing before it is opened
+syncAdvancedTab();             // developer mode stays out of the way
+if (STATUS.show_tutorial) openTutorial();
+watchLogin();
+poll();
+</script>
+</body>
+</html>

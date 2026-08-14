@@ -1,0 +1,5 @@
+requests>=2.31
+beautifulsoup4>=4.12
+flask>=3.0
+paramiko>=3.4          # SSH/SFTP to a Kindle running KOReader
+pywebview>=5.0         # the app window; without it the UI opens in a browser
