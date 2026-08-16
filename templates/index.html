@@ -474,6 +474,15 @@
   .results-head .hint { margin: 0; flex: 1; }
   .results-head button { font-size: 12px; padding: 3px 10px; }
 
+  /* A page of 📘 placeholders reads as "this app is broken" when it means "that
+     image host is refusing today". Quiet, because it costs you nothing: one line
+     that explains the icons and gets out of the way. */
+  .covernote {
+    margin: 0 0 12px; padding: 8px 11px; border-radius: 9px;
+    font-size: 12.5px; line-height: 1.5; color: var(--muted);
+    background: var(--chip); border: 1px solid var(--line);
+  }
+
   .note.needsyou {
     color: var(--warn); background: color-mix(in srgb, var(--warn) 13%, transparent);
     border-radius: 8px; padding: 6px 9px; margin-top: 6px;
@@ -1453,6 +1462,7 @@
     <button class="primary" id="queueAllBtn">⬇ Download all</button>
     <button class="ghost" id="clearResultsBtn">✕ Clear results</button>
   </div>
+  <p class="covernote" id="coverNote" hidden></p>
   <div id="results"></div>
   <nav class="pager" id="pager" aria-label="Result pages" hidden></nav>
 
@@ -2981,6 +2991,7 @@ function renderPager(info) {
 function clearResults() {
   $("results").innerHTML = "";
   $("resultsHead").hidden = true;
+  forgetCovers();
   $("pager").hidden = true;
   $("pager").innerHTML = "";
   $("batchProgress").textContent = "";
@@ -3111,8 +3122,7 @@ function resultCard(r, actions, onlyActions) {
     const cover = r.cover
       ? `<img class="cover" src="/api/cover?u=${encodeURIComponent(r.cover)}"
               referrerpolicy="no-referrer" loading="lazy"
-              onerror="this.replaceWith(Object.assign(document.createElement('div'),
-                       {className:'cover ph',textContent:'📘'}))">`
+              onload="coverTally(this, true)" onerror="coverFailed(this)">`
       : `<div class="cover ph">📘</div>`;
     return `<div class="card result">
       ${cover}
@@ -3131,6 +3141,50 @@ function resultCard(r, actions, onlyActions) {
         </div>
       </div>
     </div>`;
+}
+
+// ---------- covers that will not load ----------
+// The archive's image hosts sometimes answer with an anti-bot page instead of
+// the picture, and every card falls back to 📘 without a word - which reads as
+// "this app is broken" rather than "that server is refusing today". This says
+// so once, worked out from what actually just happened rather than fetched from
+// anywhere, so it retires itself the moment the host comes back.
+let COVERS = {ok: 0, bad: 0};
+let coverTimer = null;
+
+function coverTally(img, ok) {
+  // only the results list speaks for the search - the other-matches dialog
+  // draws the same cards and would count its covers twice
+  if (!img.closest("#results")) return;
+  COVERS[ok ? "ok" : "bad"]++;
+  // covers arrive one at a time, and lazily as you scroll; settle before judging
+  clearTimeout(coverTimer);
+  coverTimer = setTimeout(paintCoverNote, 300);
+}
+
+function coverFailed(img) {
+  coverTally(img, false);          // while it is still in the page to be found
+  img.replaceWith(Object.assign(document.createElement("div"),
+                                {className: "cover ph", textContent: "📘"}));
+}
+
+function forgetCovers() {
+  COVERS = {ok: 0, bad: 0};
+  clearTimeout(coverTimer);
+  $("coverNote").hidden = true;
+}
+
+function paintCoverNote() {
+  const tried = COVERS.ok + COVERS.bad;
+  // one dud cover is just a book with no picture; most of them is a host down
+  const broken = tried >= 3 && COVERS.bad > COVERS.ok;
+  $("coverNote").hidden = !broken;
+  if (broken) {
+    $("coverNote").textContent =
+      `Covers are not loading - the image host refused ${COVERS.bad} of ${tried}` +
+      ` on this page. Nothing is wrong with your setup, and searching and` +
+      ` downloading are unaffected.`;
+  }
 }
 
 // The same buttons work wherever a card is shown - in the results list or
@@ -3186,6 +3240,7 @@ function renderResults(results, info) {
   // with a hundred hits split into pages, "download all" has to say which all
   $("queueAllBtn").textContent =
     (info && info.pages > 1) ? "⬇ Download this page" : "⬇ Download all";
+  forgetCovers();                  // this page's covers answer for themselves
   $("results").innerHTML = results.map(r => {
     const spare = (ALTS[r.md5] || []).length;
     // only offered where there is something to swap to, which means the list
