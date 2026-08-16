@@ -395,6 +395,76 @@
     .fld select, .destbar select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='6'%3E%3Cpath d='M0 0h9L4.5 6z' fill='%239a9a97'/%3E%3C/svg%3E"); }
   }
 
+  /* ---- a filter that takes more than one answer ---- */
+  /* A native <select multiple> is a scrolling box you have to ctrl-click into,
+     and once it is closed it cannot show what is chosen. This is a button that
+     wears its choices as chips, with the list of ticks behind it. */
+  .multi { position: relative; }
+  .ms-btn {
+    position: relative; display: flex; align-items: center; gap: 5px;
+    width: 100%; min-width: 172px; max-width: 260px; min-height: 35px;
+    padding: 5px 30px 5px 9px; text-align: left; overflow: hidden;
+  }
+  .ms-btn .ms-any { color: var(--muted); font-size: 13.5px; padding-left: 1px; }
+  .ms-btn:disabled { opacity: .5; }
+  .ms-btn.chosen { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+  .ms-caret {
+    position: absolute; right: 11px; top: 50%; margin-top: -3px;
+    border-left: 4.5px solid transparent; border-right: 4.5px solid transparent;
+    border-top: 6px solid var(--muted);
+  }
+  .ms-tag {
+    background: var(--chip); border-radius: 6px; padding: 2px 7px;
+    font-size: 12px; line-height: 1.5; white-space: nowrap; flex: none;
+    max-width: 108px; overflow: hidden; text-overflow: ellipsis;
+  }
+  .ms-tag.more { color: var(--muted); background: transparent; padding-left: 0; }
+  .ms-pop {
+    position: absolute; z-index: 40; top: calc(100% + 6px); left: 0;
+    width: max-content; min-width: 246px; max-width: 320px;
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; box-shadow: var(--shadow); padding: 8px;
+    animation: msin .12s ease-out;
+  }
+  /* on a narrow window the language list would hang off the right edge */
+  @media (max-width: 560px) { .ms-pop { left: auto; right: 0; } }
+  @keyframes msin { from { opacity: 0; transform: translateY(-4px); } }
+  .ms-find { width: 100%; margin-bottom: 6px; padding: 6px 9px; font-size: 13.5px; }
+  .ms-opts { max-height: 264px; overflow-y: auto; }
+  .ms-opt {
+    display: flex; align-items: center; gap: 8px; margin: 0;
+    padding: 5px 7px; border-radius: 7px; cursor: pointer;
+    font-size: 13.5px; color: var(--ink);
+  }
+  .ms-opt:hover { background: var(--chip); }
+  .ms-opt input { flex: none; width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
+  .ms-opt .note { color: var(--muted); font-size: 12px; }
+  .ms-empty { padding: 9px 7px; color: var(--muted); font-size: 13px; }
+  .ms-foot {
+    display: flex; align-items: center; gap: 8px;
+    margin-top: 6px; padding-top: 7px; border-top: 1px solid var(--line);
+  }
+  .ms-foot .ms-n { font-size: 12px; color: var(--muted); }
+  .ms-foot button { font-size: 12px; padding: 3px 9px; }
+
+  /* ---- pages of results ---- */
+  /* A search keeps every hit the archive gave rather than the first five, so
+     the list is turned rather than scrolled. Only a window of page numbers is
+     drawn: five pages is five buttons, but fifty would be a wall. */
+  .pager {
+    display: flex; align-items: center; justify-content: center;
+    gap: 6px; flex-wrap: wrap; margin: 18px 0 6px;
+  }
+  .pager button { font-size: 13px; padding: 5px 11px; min-width: 36px; }
+  .pager button.pnum.on {
+    background: var(--accent); color: #fff; border-color: transparent; font-weight: 650;
+  }
+  .pager .gap { color: var(--muted); padding: 0 1px; user-select: none; }
+  .pager .pinfo {
+    width: 100%; text-align: center; margin-top: 3px;
+    font-size: 12.5px; color: var(--muted);
+  }
+
   .qnum { font-weight: 650; color: var(--ink); }
   .qnum.out { color: var(--bad); }
   button.qref { border: none; padding: 1px 5px; font-size: 12px; color: var(--muted); }
@@ -1118,14 +1188,35 @@
          <div class="card panel" style="margin:0">
            <div class="search"><input value="mistborn" readonly>
              <button class="primary" type="button">Search</button></div>
+           <div class="filters" style="margin-top:12px">
+             <div class="fld"><span>Type</span>
+               <button type="button" class="ms-btn chosen" tabindex="-1">
+                 <span class="ms-tag">EPUB</span><span class="ms-tag">PDF</span>
+                 <span class="ms-caret"></span>
+               </button>
+             </div>
+             <div class="fld"><span>Language</span>
+               <button type="button" class="ms-btn chosen" tabindex="-1">
+                 <span class="ms-tag">English</span><span class="ms-tag">Italiano</span>
+                 <span class="ms-caret"></span>
+               </button>
+             </div>
+           </div>
          </div>
        </div>
        <h4>Two ways to look for books</h4>
        <p><strong>🔍 Single search</strong> — type one book name and press Search.</p>
        <p><strong>📋 List of titles</strong> — paste a whole list, one book per line,
           and it finds the best match for every one of them.</p>
-       <p class="tutnote">The boxes underneath let you ask for a particular file
-          type (EPUB for e-readers, PDF for reading on a screen) or language.</p>
+       <p>The boxes underneath narrow it down. <strong>Type</strong> is the file
+          format (EPUB for e-readers, PDF for reading on a screen) and
+          <strong>Language</strong> is what the book is written in. Both take as
+          many answers as you like — tick EPUB <em>and</em> PDF, English
+          <em>and</em> Italian, and you get books that are any of them.</p>
+       <p class="tutnote">A search brings back everything the archive has for it,
+          not a handful, so the results come in pages. <strong>Results per
+          page</strong> sets how many you see at a time, and the numbered buttons
+          under the last book turn to the next page.</p>
      </div>
 
      <div class="tutstep" data-title="Downloading" hidden>
@@ -1309,21 +1400,12 @@
    </div>
 
    <div class="filters" id="filters">
-      <label class="fld"><span>Type</span>
-        <select id="ext">
-          <option value="">any type</option>
-          <option>epub</option><option>pdf</option><option>mobi</option>
-          <option>azw3</option><option>cbz</option><option>djvu</option><option>fb2</option>
-        </select>
-      </label>
-      <label class="fld"><span>Language</span>
-        <select id="lang">
-          <option value="">any language</option>
-          <option value="en">English</option><option value="ro">Română</option>
-          <option value="de">Deutsch</option><option value="fr">Français</option>
-          <option value="es">Español</option><option value="ru">Русский</option>
-        </select>
-      </label>
+      <div class="fld"><span>Type</span>
+        <div class="multi" id="pickExt"></div>
+      </div>
+      <div class="fld"><span>Language</span>
+        <div class="multi" id="pickLang"></div>
+      </div>
       <label class="fld" id="fldSort"><span>Sort by</span>
         <select id="sort">
           <option value="">Most relevant</option>
@@ -1334,10 +1416,20 @@
           <option value="newest_added">Newest on the archive</option>
         </select>
       </label>
-      <label class="fld" id="fldLimit"><span>Results</span>
-        <select id="limit">
-          <option value="5" selected>5 results</option>
-          <option value="10">10 results</option><option value="25">25 results</option>
+      <label class="fld" id="fldPer"><span>Results per page</span>
+        <select id="perPage">
+          <option value="5">5 per page</option>
+          <option value="10" selected>10 per page</option>
+          <option value="20">20 per page</option>
+          <option value="50">50 per page</option>
+        </select>
+      </label>
+      <label class="fld" id="fldAlts" hidden><span>Number of alternatives</span>
+        <select id="altCount">
+          <option value="3">3 alternatives</option>
+          <option value="5" selected>5 alternatives</option>
+          <option value="10">10 alternatives</option>
+          <option value="25">25 alternatives</option>
         </select>
       </label>
     </div>
@@ -1362,6 +1454,7 @@
     <button class="ghost" id="clearResultsBtn">✕ Clear results</button>
   </div>
   <div id="results"></div>
+  <nav class="pager" id="pager" aria-label="Result pages" hidden></nav>
 
    </main>
 
@@ -1479,7 +1572,10 @@ function renderStatus() {
   // searching needs no account at all, and neither do slow downloads - the only
   // thing an account buys is the fast lane, so nothing here is gated on it
   const usable = STATUS.logged_in || STATUS.slow_ready;
-  ["q", "ext", "lang", "sort", "limit", "searchBtn"].forEach(id => $(id).disabled = !usable);
+  ["q", "sort", "perPage", "altCount", "searchBtn"]
+    .forEach(id => $(id).disabled = !usable);
+  // the two multi-pickers are buttons of our own, not <select>s
+  document.querySelectorAll(".multi .ms-btn").forEach(b => b.disabled = !usable);
   $("searchForm").classList[usable ? "remove" : "add"]("locked");
   $("panelList").setAttribute("aria-disabled", String(!usable));
   $("batchNames").disabled = !usable;
@@ -1920,9 +2016,11 @@ function setMode(mode) {
   const browsing = on("library") || on("koreader");
   $("filters").hidden = browsing;        // browsing a collection is not a search
   $("fldDest").hidden = browsing;        // nor is it somewhere to save to
-  // for a single search it is how many hits to show; for a list it is how
-  // many alternatives each title keeps behind its ⇄ button
-  $("fldLimit").hidden = !(on("one") || on("list"));
+  // A single search is paged, so the number here is the page size. A list is
+  // one card per title and has nothing to page through, so there the number is
+  // how many alternatives each title keeps behind its ⇄ button instead.
+  $("fldPer").hidden = !on("one");
+  $("fldAlts").hidden = !on("list");
   // only fetch a collection that has actually been set up - asking Dropbox for
   // a listing with no account produces an error where a set-up prompt belongs
   if (typeof renderCollections === "function") renderCollections();
@@ -2581,37 +2679,314 @@ async function pollSync() {
   } catch (e) { syncTimer = setTimeout(pollSync, 2000); }
 }
 
+// ---------- filters that take more than one answer ----------
+// value, what it is called, and a word about it for the ones that need it. The
+// note is searched as well as the name, so typing "kindle" finds azw3 and
+// "italian" finds Italiano.
+const EXT_OPTIONS = [
+  ["epub", "EPUB", "e-readers"],
+  ["pdf", "PDF", "scans, screens"],
+  ["mobi", "MOBI", "older Kindle"],
+  ["azw3", "AZW3", "Kindle"],
+  ["fb2", "FB2", ""],
+  ["djvu", "DJVU", "scans"],
+  ["cbz", "CBZ", "comics"],
+  ["cbr", "CBR", "comics"],
+  ["txt", "TXT", ""],
+  ["rtf", "RTF", ""],
+  ["doc", "DOC", ""],
+  ["docx", "DOCX", ""],
+];
+
+// Native name first, because that is what the archive prints on a record, with
+// the English name beside it so either one can be typed. English and Italian
+// lead; the rest run roughly by how much of the archive is written in them.
+const LANG_OPTIONS = [
+  ["en", "English", ""],
+  ["it", "Italiano", "Italian"],
+  ["ro", "Română", "Romanian"],
+  ["de", "Deutsch", "German"],
+  ["fr", "Français", "French"],
+  ["es", "Español", "Spanish"],
+  ["pt", "Português", "Portuguese"],
+  ["nl", "Nederlands", "Dutch"],
+  ["ru", "Русский", "Russian"],
+  ["pl", "Polski", "Polish"],
+  ["uk", "Українська", "Ukrainian"],
+  ["cs", "Čeština", "Czech"],
+  ["sk", "Slovenčina", "Slovak"],
+  ["hu", "Magyar", "Hungarian"],
+  ["el", "Ελληνικά", "Greek"],
+  ["tr", "Türkçe", "Turkish"],
+  ["sv", "Svenska", "Swedish"],
+  ["no", "Norsk", "Norwegian"],
+  ["da", "Dansk", "Danish"],
+  ["fi", "Suomi", "Finnish"],
+  ["is", "Íslenska", "Icelandic"],
+  ["bg", "Български", "Bulgarian"],
+  ["sr", "Srpski", "Serbian"],
+  ["hr", "Hrvatski", "Croatian"],
+  ["sl", "Slovenščina", "Slovenian"],
+  ["lt", "Lietuvių", "Lithuanian"],
+  ["lv", "Latviešu", "Latvian"],
+  ["et", "Eesti", "Estonian"],
+  ["ca", "Català", "Catalan"],
+  ["gl", "Galego", "Galician"],
+  ["eu", "Euskara", "Basque"],
+  ["la", "Latina", "Latin"],
+  ["he", "עברית", "Hebrew"],
+  ["ar", "العربية", "Arabic"],
+  ["fa", "فارسی", "Persian"],
+  ["hi", "हिन्दी", "Hindi"],
+  ["bn", "বাংলা", "Bengali"],
+  ["ur", "اردو", "Urdu"],
+  ["ta", "தமிழ்", "Tamil"],
+  ["id", "Bahasa Indonesia", "Indonesian"],
+  ["ms", "Bahasa Melayu", "Malay"],
+  ["vi", "Tiếng Việt", "Vietnamese"],
+  ["th", "ไทย", "Thai"],
+  ["zh", "中文", "Chinese"],
+  ["ja", "日本語", "Japanese"],
+  ["ko", "한국어", "Korean"],
+];
+
+const PICKERS = {};
+
+// One of these per filter. Anna's Archive takes each filter as many times as
+// you like - ext=epub&ext=pdf means "either of those" - so a whole selection
+// travels as an array from here to the site.
+function makePicker(name, host, cfg) {
+  const st = {name, host, cfg, values: [], find: ""};
+  PICKERS[name] = st;
+
+  host.innerHTML = `
+    <button type="button" class="ms-btn" aria-haspopup="true" aria-expanded="false">
+      <span class="ms-face"></span><span class="ms-caret" aria-hidden="true"></span>
+    </button>
+    <div class="ms-pop" role="group" aria-label="${esc(cfg.label)}" hidden>
+      ${cfg.searchable
+        ? `<input class="ms-find" type="search" spellcheck="false"
+                  placeholder="${esc(cfg.findHint || "Type to narrow")}"
+                  aria-label="Narrow this list">`
+        : ""}
+      <div class="ms-opts"></div>
+      <div class="ms-foot">
+        <span class="ms-n"></span><span class="grow"></span>
+        <button type="button" class="ghost ms-clear">Clear</button>
+      </div>
+    </div>`;
+
+  st.btn = host.querySelector(".ms-btn");
+  st.pop = host.querySelector(".ms-pop");
+  st.opts = host.querySelector(".ms-opts");
+
+  st.btn.onclick = () => openPicker(st.pop.hidden ? name : null);
+  host.querySelector(".ms-clear").onclick = () => { st.values = []; paintPicker(st); };
+  // ticking a box is one click and the list stays open, so the second choice
+  // is one click too - which is the whole point of a filter that takes several
+  st.opts.onchange = (ev) => {
+    const box = ev.target.closest("input[type=checkbox]");
+    if (!box) return;
+    const picked = box.checked
+      ? st.values.concat([box.value])
+      : st.values.filter(v => v !== box.value);
+    // kept in the order the list is written, not the order you ticked, so the
+    // chips on the button do not shuffle about as you change your mind
+    st.values = cfg.options.map(o => o[0]).filter(v => picked.includes(v));
+    paintPicker(st);
+  };
+  const find = host.querySelector(".ms-find");
+  if (find) find.oninput = () => {
+    st.find = find.value.trim().toLowerCase();
+    paintOptions(st);
+  };
+
+  paintPicker(st);
+  return st;
+}
+
+function pickValues(name) { return (PICKERS[name] || {values: []}).values.slice(); }
+
+function pickLabel(st, value) {
+  const hit = st.cfg.options.find(o => o[0] === value);
+  return hit ? hit[1] : value;
+}
+
+function paintPicker(st) {
+  const n = st.values.length;
+  // two chips and then a count: three long language names do not fit, and a
+  // button that changes width as you tick makes the whole row jump about
+  const face = n === 0
+    ? `<span class="ms-any">${esc(st.cfg.any)}</span>`
+    : st.values.slice(0, 2).map(v =>
+        `<span class="ms-tag">${esc(pickLabel(st, v))}</span>`).join("") +
+      (n > 2 ? `<span class="ms-tag more">+${n - 2}</span>` : "");
+  st.host.querySelector(".ms-face").innerHTML = face;
+  st.btn.classList[n ? "add" : "remove"]("chosen");
+  st.btn.title = n ? st.values.map(v => pickLabel(st, v)).join(", ") : st.cfg.any;
+  st.host.querySelector(".ms-n").textContent =
+    n ? `${n} ${n === 1 ? st.cfg.noun : st.cfg.nouns} selected` : st.cfg.any;
+  st.host.querySelector(".ms-clear").disabled = !n;
+  paintOptions(st);
+}
+
+function paintOptions(st) {
+  const find = st.find;
+  const rows = st.cfg.options.filter(([value, label, note]) =>
+    !find || value.includes(find) || label.toLowerCase().includes(find) ||
+    (note || "").toLowerCase().includes(find));
+  st.opts.innerHTML = rows.length
+    ? rows.map(([value, label, note]) => `
+        <label class="ms-opt">
+          <input type="checkbox" value="${esc(value)}"${
+            st.values.includes(value) ? " checked" : ""}>
+          <span>${esc(label)}</span>
+          ${note ? `<span class="note">${esc(note)}</span>` : ""}
+        </label>`).join("")
+    : `<div class="ms-empty">Nothing matches that.</div>`;
+}
+
+// only one open at a time, and a click anywhere else shuts it
+function openPicker(name) {
+  Object.entries(PICKERS).forEach(([key, st]) => {
+    const open = key === name;
+    st.pop.hidden = !open;
+    st.btn.setAttribute("aria-expanded", String(open));
+    if (open && st.cfg.searchable) {
+      const find = st.host.querySelector(".ms-find");
+      find.value = ""; st.find = ""; paintOptions(st);
+      find.focus();
+    }
+  });
+}
+document.addEventListener("click", (ev) => {
+  if (!ev.target.closest(".multi")) openPicker(null);
+});
+document.addEventListener("keydown", (ev) => {
+  if (ev.key !== "Escape") return;
+  const open = Object.values(PICKERS).find(st => !st.pop.hidden);
+  if (open) { openPicker(null); open.btn.focus(); }
+});
+
+makePicker("ext", $("pickExt"), {
+  options: EXT_OPTIONS, label: "File type", any: "any type",
+  noun: "type", nouns: "types",
+});
+makePicker("lang", $("pickLang"), {
+  options: LANG_OPTIONS, label: "Language", any: "any language",
+  noun: "language", nouns: "languages",
+  searchable: true, findHint: "Type a language",
+});
+
 // ---------- search ----------
-$("searchForm").onsubmit = async (ev) => {
-  ev.preventDefault();
+// A search now keeps everything the archive gave for it - fifty hits for a
+// common title, where it used to keep five - and the page size only decides how
+// many of those are on screen at once. The whole set is held on the server, so
+// turning a page is instant and never asks the site again.
+let PAGE = null;      // {page, pages, total, per_page} for what is on screen
+let PAGEQ = null;     // the search those pages belong to
+
+async function runSearch(page, fresh) {
   if (!STATUS.logged_in && !STATUS.slow_ready) {
     toast(STATUS.slow_why || "Set up an account in ⚙ Settings", "err"); return;
   }
-  const q = $("q").value.trim();
-  if (!q) return;
+  let asked = PAGEQ;
+  if (fresh) {
+    const q = $("q").value.trim();
+    if (!q) return;
+    asked = {q, ext: pickValues("ext"), lang: pickValues("lang"),
+             sort: $("sort").value, per_page: +$("perPage").value};
+  }
+  if (!asked) return;
+
   $("searchBtn").disabled = true;
-  $("searchBtn").innerHTML = `<span class="spinner"></span> Searching`;
-  clearResults();
+  if (fresh) {
+    $("searchBtn").innerHTML = `<span class="spinner"></span> Searching`;
+    clearResults();
+  }
+  PAGEQ = asked;
+  $("pager").hidden = true;
   $("results").innerHTML =
-    `<div class="empty working"><span class="spinner"></span>Searching \u2026</div>`;
+    `<div class="empty working"><span class="spinner"></span>${
+      fresh ? "Searching \u2026" : `Page ${page} \u2026`}</div>`;
   try {
-    const data = await api("/api/search", {
-      q, ext: $("ext").value, lang: $("lang").value,
-      sort: $("sort").value, limit: +$("limit").value,
-    });
+    const data = await api("/api/search", {...asked, page, refresh: !!fresh});
     lastBatchKey = "";   // these results supersede any batch on screen
-    if (!data.results.length) toast("No results");
-    renderResults(data.results);
-  } catch (e) { $("results").innerHTML = ""; message(e.message, "err"); }
+    if (!data.total) toast("No results");
+    renderResults(data.results, data);
+  } catch (e) {
+    $("results").innerHTML = "";
+    $("pager").hidden = true;
+    if (fresh) PAGEQ = null;
+    message(e.message, "err");
+  }
   $("searchBtn").disabled = false;
   $("searchBtn").textContent = "Search";
+}
+
+$("searchForm").onsubmit = (ev) => { ev.preventDefault(); runSearch(1, true); };
+
+// changing the page size re-cuts hits that are already here rather than
+// searching again, and starts from the top - "page 7 of 20" has no page 7
+// once there are 50 to a page
+$("perPage").onchange = () => {
+  if (!PAGEQ) return;
+  PAGEQ = {...PAGEQ, per_page: +$("perPage").value};
+  runSearch(1, false);
 };
+
+function goPage(n) {
+  if (!PAGE || n < 1 || n > PAGE.pages || n === PAGE.page) return;
+  runSearch(n, false).then(() => {
+    // the list is turned, not scrolled: land at the top of the new page rather
+    // than wherever the last one left you
+    if (!$("resultsHead").hidden)
+      $("resultsHead").scrollIntoView({behavior: "smooth", block: "start"});
+  });
+}
+
+// 1 … 4 5 [6] 7 8 … 20 - the ends, the neighbours, and nothing else
+function pageWindow(page, pages) {
+  const want = new Set([1, pages, page, page - 1, page + 1]);
+  if (page <= 3) [2, 3, 4].forEach(n => want.add(n));
+  if (page >= pages - 2) [pages - 1, pages - 2, pages - 3].forEach(n => want.add(n));
+  const list = [...want].filter(n => n >= 1 && n <= pages).sort((a, b) => a - b);
+  const out = [];
+  list.forEach((n, i) => {
+    if (i && n - list[i - 1] > 1) out.push("gap");
+    out.push(n);
+  });
+  return out;
+}
+
+function renderPager(info) {
+  const bar = $("pager");
+  if (!info || info.pages <= 1) { bar.hidden = true; bar.innerHTML = ""; return; }
+  bar.innerHTML =
+    `<button class="ghost" data-page="${info.page - 1}"${
+       info.page <= 1 ? " disabled" : ""}>‹ Prev</button>` +
+    pageWindow(info.page, info.pages).map(n => n === "gap"
+      ? `<span class="gap">…</span>`
+      : `<button class="pnum${n === info.page ? " on" : ""}" data-page="${n}"
+                 aria-current="${n === info.page}">${n}</button>`).join("") +
+    `<button class="ghost" data-page="${info.page + 1}"${
+       info.page >= info.pages ? " disabled" : ""}>Next ›</button>` +
+    `<span class="pinfo">Page ${info.page} of ${info.pages}</span>`;
+  bar.hidden = false;
+  bar.querySelectorAll("button[data-page]").forEach(btn => {
+    btn.onclick = () => goPage(+btn.dataset.page);
+  });
+}
 
 function clearResults() {
   $("results").innerHTML = "";
   $("resultsHead").hidden = true;
+  $("pager").hidden = true;
+  $("pager").innerHTML = "";
   $("batchProgress").textContent = "";
   SHOWN = [];
+  PAGE = null;
+  PAGEQ = null;
   dismissedBatchKey = lastBatchKey;   // remember it so polling leaves it gone
   lastBatchKey = "";
 }
@@ -2795,11 +3170,22 @@ function wireResultButtons(where) {
   });
 }
 
-function renderResults(results) {
+// `info` is the paging the server sent back with a search: which page this is,
+// how many there are, and how many hits in total. A list of titles has no pages
+// - one card per title - so it calls this without it.
+function renderResults(results, info) {
   SHOWN = results;                 // what "add all" would queue
+  PAGE = info || null;
   $("resultsHead").hidden = results.length === 0;
+  const total = info ? info.total : results.length;
+  const from = info ? (info.page - 1) * info.per_page + 1 : 1;
   $("resultsCount").textContent =
-    results.length + (results.length === 1 ? " result" : " results");
+    (info && info.pages > 1)
+      ? `Showing ${from}–${from + results.length - 1} of ${total} results`
+      : `${total} result${total === 1 ? "" : "s"}`;
+  // with a hundred hits split into pages, "download all" has to say which all
+  $("queueAllBtn").textContent =
+    (info && info.pages > 1) ? "⬇ Download this page" : "⬇ Download all";
   $("results").innerHTML = results.map(r => {
     const spare = (ALTS[r.md5] || []).length;
     // only offered where there is something to swap to, which means the list
@@ -2812,6 +3198,7 @@ function renderResults(results) {
   }).join("");
 
   wireResultButtons($("results"));
+  renderPager(info);
   // "Add all" is only worth offering when there is more than one to add, and
   // only for the ones not already queued or already on disk
   const addable = () => SHOWN.filter(r => !QUEUED.has(r.md5) && !r.have);
@@ -2899,8 +3286,8 @@ $("batchBtn").onclick = async () => {
     `<div class="empty working"><span class="spinner"></span>Looking up each title \u2026</div>`;
   try {
     renderBatch(await api("/api/batch", {
-      names, ext: $("ext").value, lang: $("lang").value,
-      limit: Number($("limit").value) || 5,
+      names, ext: pickValues("ext"), lang: pickValues("lang"),
+      alternatives: Number($("altCount").value) || 5,
     }).then(d => d.batch));
     poll(true);
   } catch (e) {

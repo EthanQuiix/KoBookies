@@ -85,7 +85,7 @@ log, and unless you choose otherwise your downloads. Copy the folder to another 
 and everything comes with it.
 
 <div align="center">
-<img src="docs/screenshots/walkthrough.png" alt="The first-run walkthrough" width="620">
+<img src="docs/screenshots/walkthrough.png" alt="The first-run walkthrough, on the step about filters" width="560">
 </div>
 
 First time you run it, a nine-step walkthrough explains the basics, then Settings opens
@@ -102,12 +102,46 @@ books come down the free route instead.
 <img src="docs/screenshots/start.png" alt="The start screen" width="880">
 </div>
 
-Type a title, an author, or an ISBN. Filter by type, language and sort order, and choose
-how many results to keep. **Save to** decides where the download lands - this computer,
-your cloud library, or both.
+Type a title, an author, or an ISBN. Filter by type and language, pick a sort order, and
+choose how many results to show at a time. **Save to** decides where the download lands -
+this computer, your cloud library, or both.
 
 The header pill tells you where you stand at a glance: the domain in use, whether you are
 signed in, and whether the next download will be fast or slow.
+
+#### Filters take more than one answer
+
+<div align="center">
+<img src="docs/screenshots/filters.png" alt="The language filter open, with three languages ticked" width="700">
+</div>
+
+**Type** and **Language** are both tick lists, not single choices. Ask for EPUB *or* PDF,
+English *or* Italian, and you get everything that matches any of them - which is how you
+find the one edition that exists in your language without running the search four times.
+The button wears what you have picked as chips - two of them, and then a count for the
+rest, so the row does not shuffle about as you tick.
+
+The language list runs to forty-odd, from Italiano and Română through to 日本語, so it has
+a box at the top to narrow it down. Type either name - `italian` finds **Italiano**, and
+`german` finds **Deutsch**. **Clear** puts a filter back to "any".
+
+Everything picked here applies to the **List of titles** tab too.
+
+#### Results come in pages
+
+<div align="center">
+<img src="docs/screenshots/pagination.png" alt="The page buttons under the last result" width="760">
+</div>
+
+A search brings back everything the archive will give for it - fifty hits for a common
+title, rather than the first five - and shows them a page at a time. **Results per page**
+sets how big a page is; the numbered buttons under the last card turn to the next one, and
+the header says which slice you are looking at.
+
+Turning a page does not search again. The whole set is held for as long as it is on
+screen, so paging back and forth is instant and costs the site nothing. Pressing
+**Search** again is what asks it afresh. When there are pages, **⬇ Download all** becomes
+**⬇ Download this page**, so it queues what you can see rather than fifty books at once.
 
 **Why a search is sometimes instant and sometimes takes half a minute.** Shelfwright
 always tries an ordinary request first. When the site's anti-bot protection turns that
@@ -174,8 +208,10 @@ end, with a count of how many are still to come.
 
 Because the most-downloaded copy is not always the right one - a wrong edition, a bad
 scan - each result keeps its runners-up. Press **⇄ other matches** on a card to see the
-alternatives as full cards, same covers and same counts, and swap. The **Results** number
-decides how many are kept, so set it to 10 if you want plenty to choose from.
+alternatives as full cards, same covers and same counts, and swap. A list is one card per
+title and has nothing to page through, so the number in the filter row becomes **Number of
+alternatives** here: how many runners-up each title keeps. Set it to 10 if you want plenty
+to choose from.
 
 ### Where books go
 
@@ -333,6 +369,14 @@ boundaries are found by climbing from each `/md5/` link until an ancestor would 
 *different* record - never by CSS class, which changes on every restyle. And the download
 counters are not in the search HTML at all; they are fetched per record from the endpoint
 the site's own page uses.
+
+**Paging is done here, not there.** One search of the archive answers with a page of about
+fifty hits, and a multi-valued filter is repeated parameters rather than a comma-joined
+one - `ext=epub&ext=pdf` is how the site's own checkboxes ask for "either". The whole
+answer is kept server-side against the query it came from, and the page you are on is a
+slice of that, which is why turning a page is instant. It also decides how many of those
+per-record counter lookups happen: only the slice on screen is filled in, and remembered,
+so a fifty-hit search does not fire fifty extra requests to show you ten books.
 
 **Covers are proxied through `127.0.0.1`.** Edge's tracking prevention inside WebView2
 blocks third-party image hosts before the page ever sees the request, so every cover fell

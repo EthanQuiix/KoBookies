@@ -12,7 +12,7 @@ Flow:
 
 Usage:
   python annas_downloader.py "mistborn final empire"
-  python annas_downloader.py "mistborn" --ext epub --lang en --first
+  python annas_downloader.py "mistborn" --ext epub --lang en,it --first
   python annas_downloader.py "mistborn" --pick 3 --out ./books
   python annas_downloader.py --configure
 """
@@ -168,27 +168,59 @@ def login(session: requests.Session, domain: str, key: str, timeout: int) -> boo
     return has_session_cookie and not still_showing_form
 
 
+def filter_values(value: str | Iterable[str] | None) -> list[str]:
+    """
+    One filter value, several, or none - all normalised to a list.
+
+    Anna's Archive takes its ext and lang filters as repeated parameters
+    (`?ext=epub&ext=pdf`), which is how "EPUB or PDF" is asked for, so every
+    caller hands these around as lists. A plain string still works, and is
+    split on commas so the command line can take `--lang en,it` too.
+    """
+    if not value:
+        return []
+    items = value.split(",") if isinstance(value, str) else list(value)
+    out: list[str] = []
+    for item in items:
+        item = str(item).strip()
+        if item and item not in out:
+            out.append(item)
+    return out
+
+
+def search_params(
+    query: str,
+    *,
+    ext: str | Iterable[str] | None = None,
+    lang: str | Iterable[str] | None = None,
+    content: str | None = None,
+    sort: str | None = None,
+) -> list[tuple[str, str]]:
+    """The query string for one search, in the order the site writes it."""
+    params: list[tuple[str, str]] = [("q", query)]
+    for one in filter_values(ext):
+        params.append(("ext", one.lower().lstrip(".")))
+    for one in filter_values(lang):
+        params.append(("lang", one.lower()))
+    if content:
+        params.append(("content", content))
+    if sort:
+        params.append(("sort", sort))
+    return params
+
+
 def search(
     session: requests.Session,
     domain: str,
     query: str,
     *,
-    ext: str | None,
-    lang: str | None,
+    ext: str | Iterable[str] | None,
+    lang: str | Iterable[str] | None,
     content: str | None,
     sort: str | None,
     timeout: int,
 ) -> str:
-    params: list[tuple[str, str]] = [("q", query)]
-    if ext:
-        params.append(("ext", ext.lower().lstrip(".")))
-    if lang:
-        params.append(("lang", lang.lower()))
-    if content:
-        params.append(("content", content))
-    if sort:
-        params.append(("sort", sort))
-
+    params = search_params(query, ext=ext, lang=lang, content=content, sort=sort)
     resp = session.get(f"https://{domain}/search", params=params, timeout=timeout)
     resp.raise_for_status()
     return resp.text
@@ -964,8 +996,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("query", nargs="*", help="what to search for (e.g. a file name)")
     p.add_argument("--domain", help=f"site domain (default: {DEFAULT_DOMAIN} or config.json)")
     p.add_argument("--key", help="secret key (else AA_KEY env var, config.json, or prompt)")
-    p.add_argument("--ext", help="filter by extension, e.g. epub, pdf")
-    p.add_argument("--lang", help="filter by language code, e.g. en")
+    p.add_argument("--ext", help="filter by extension; several allowed, e.g. epub,pdf")
+    p.add_argument("--lang", help="filter by language code; several allowed, e.g. en,it")
     p.add_argument("--content", help="content type filter, e.g. book_fiction, book_nonfiction")
     p.add_argument("--sort", help="sort order, e.g. newest, oldest, largest, smallest")
     p.add_argument("-n", "--limit", type=int, default=5, help="results to show (default 5)")

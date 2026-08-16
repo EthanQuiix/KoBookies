@@ -24,6 +24,7 @@ import sys
 import threading
 import time
 import webbrowser
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from pathlib import Path
@@ -53,6 +54,10 @@ def template_dir() -> str:
 app = Flask(__name__, template_folder=template_dir())
 
 TIMEOUT = 60
+
+# A type or language filter: nothing, one value, or several. The page sends
+# these as arrays now that each filter takes more than one choice.
+Filter = str | Iterable[str] | None
 
 _state: dict[str, Any] = {
     "domain": "",
@@ -275,23 +280,18 @@ def blocked(exc: Exception) -> bool:
     return getattr(response, "status_code", 0) in (403, 503)
 
 
-def search_url(query: str, ext: str | None = None, lang: str | None = None,
+def search_url(query: str, ext: Filter = None, lang: Filter = None,
                content: str | None = None, sort: str | None = None) -> str:
     """The same address core.search asks for, so the browser can fetch it too."""
     from urllib.parse import urlencode
-    params = [("q", query)]
-    if ext:
-        params.append(("ext", ext.lower().lstrip(".")))
-    if lang:
-        params.append(("lang", lang.lower()))
-    if content:
-        params.append(("content", content))
-    if sort:
-        params.append(("sort", sort))
-    return f"https://{_state['domain']}/search?{urlencode(params)}"
+    # ext and lang go in as repeated parameters rather than comma-joined: that
+    # is how the site's own filter checkboxes ask for "EPUB or PDF"
+    return (f"https://{_state['domain']}/search?"
+            + urlencode(core.search_params(query, ext=ext, lang=lang,
+                                           content=content, sort=sort)))
 
 
-def search_html(session, query: str, ext: str | None = None, lang: str | None = None,
+def search_html(session, query: str, ext: Filter = None, lang: Filter = None,
                 content: str | None = None, sort: str | None = None) -> str:
     """
     Search results as HTML, however they can be got.
@@ -1726,6 +1726,23 @@ def api_browse():
     return jsonify({"cancelled": False, **status_payload()})
 
 
+# Every search now keeps the whole answer instead of the first five rows of it.
+# The archive hands back one page of about fifty hits per search; this is the
+# ceiling on that, not a target worth making extra requests to reach.
+SEARCH_FETCH = 100
+PER_PAGE_MAX = 100
+
+# The last search, kept whole so turning a page does not search again. A search
+# costs a round trip to the site and sometimes twenty seconds through the
+# browser, so paging through what was already fetched has to be free.
+_search: dict[str, Any] = {"key": "", "results": [], "enriched": set()}
+
+
+def search_key(query: str, exts: list[str], langs: list[str], sort: str) -> str:
+    """What makes two searches the same search, and so the same cached page set."""
+    return json.dumps([query.lower(), sorted(exts), sorted(langs), sort])
+
+
 @app.post("/api/search")
 def api_search():
     data = request.get_json(silent=True) or {}
@@ -1733,29 +1750,53 @@ def api_search():
     if not query:
         return jsonify({"error": "empty query"}), 400
 
-    limit = max(1, min(int(data.get("limit") or 5), 100))
-    session = ensure_session()
-
-    try:
-        html = search_html(
-            session, query,
-            ext=(data.get("ext") or None),
-            lang=(data.get("lang") or None),
-            content=(data.get("content") or None),
-            sort=(data.get("sort") or None),
-        )
-    except (core.requests.RequestException, slow_lib.SlowError) as exc:
-        return jsonify({"error": f"Search failed: {friendly_error(exc)}"}), 502
-
-    results = core.parse_results(html)[:limit]
-    # the counters are not in the page HTML; the site fetches them per record
-    core.enrich_counts(session, _state["domain"], results, TIMEOUT)
+    per_page = max(1, min(int(data.get("per_page") or 10), PER_PAGE_MAX))
+    page = max(1, int(data.get("page") or 1))
+    exts = core.filter_values(data.get("ext"))
+    langs = core.filter_values(data.get("lang"))
+    sort = (data.get("sort") or "")
+    key = search_key(query, exts, langs, sort)
 
     with _lock:
-        for r in results:
+        cached = list(_search["results"]) if _search["key"] == key else None
+    # pressing Search again means "ask the site again", even for the same words;
+    # only turning a page is allowed to reuse what is already here
+    if data.get("refresh"):
+        cached = None
+
+    session = ensure_session()
+    if cached is None:
+        try:
+            html = search_html(session, query, ext=exts, lang=langs,
+                               content=(data.get("content") or None),
+                               sort=(sort or None))
+        except (core.requests.RequestException, slow_lib.SlowError) as exc:
+            return jsonify({"error": f"Search failed: {friendly_error(exc)}"}), 502
+        cached = core.parse_results(html)[:SEARCH_FETCH]
+        with _lock:
+            _search.update(key=key, results=cached, enriched=set())
+
+    total = len(cached)
+    pages = max(1, -(-total // per_page))
+    page = min(page, pages)
+    start = (page - 1) * per_page
+    shown = cached[start:start + per_page]
+
+    # The counters are not in the page HTML - the site fetches them one record at
+    # a time - so they are filled in for the page being looked at rather than for
+    # every hit found, and remembered so a page revisited is instant.
+    with _lock:
+        pending = [r for r in shown if r.md5 not in _search["enriched"]]
+    core.enrich_counts(session, _state["domain"], pending, TIMEOUT)
+
+    with _lock:
+        _search["enriched"].update(r.md5 for r in pending)
+        for r in shown:
             _results[r.md5] = r
 
-    return jsonify({"results": [with_have(r) for r in results]})
+    return jsonify({"results": [with_have(r) for r in shown],
+                    "page": page, "pages": pages, "total": total,
+                    "per_page": per_page})
 
 
 def _new_job(result: core.Result) -> dict[str, Any]:
@@ -1919,19 +1960,20 @@ def api_batch():
             return jsonify({"error": "a batch is already running"}), 409
         _batch.update(running=True, done=0, total=len(names), results=[])
 
-    # the same "Results" number as a single search, meaning something suited to
-    # a list: how many candidates to keep per title, so the best one is shown
-    # and the rest are there to swap to
-    keep = max(1, min(int(data.get("limit") or BATCH_KEEP), 25))
+    # a list has no pages - every title gets one card - so the number the page
+    # sends here is how many candidates to keep per title, so the best one is
+    # shown and the rest are there to swap to
+    keep = max(1, min(int(data.get("alternatives") or BATCH_KEEP), 25))
     threading.Thread(
         target=_run_batch,
-        args=(names, data.get("ext") or None, data.get("lang") or None, keep),
+        args=(names, core.filter_values(data.get("ext")),
+              core.filter_values(data.get("lang")), keep),
         daemon=True,
     ).start()
     return jsonify({"batch": batch_payload()})
 
 
-def _run_batch(names: list[str], ext: str | None, lang: str | None,
+def _run_batch(names: list[str], ext: Filter, lang: Filter,
                keep: int = BATCH_KEEP) -> None:
     """
     Search each title and keep the single most-downloaded hit.
