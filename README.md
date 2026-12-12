@@ -314,6 +314,31 @@ had open. **Check and save** makes sure both are really there before switching i
 - Adding to Calibre never costs a download: if it fails, the file is still in your
   download folder.
 
+### Kobo by USB
+
+For a Kobo running its own software, there are two ways to get books onto it from here:
+
+- **Calibre** (above) - the recommended one if you have Calibre: it also manages what is
+  on the device, the metadata and collections.
+- **Straight over USB**, no Calibre needed: plug the Kobo in, and either press
+  **📘 Kobo** on a finished download, use **Settings → Kobo → Send books…** for files
+  already on your computer, or switch on sending every download automatically while
+  the Kobo is plugged in.
+
+Books go into a folder of their own on the Kobo (`Shelfwright` unless you change it),
+filed by author and series; the Kobo's library lists them all wherever they sit. Then
+**eject the Kobo** before unplugging it - that is when it adds the new books. Nothing is
+ever overwritten, and the Kobo's own files are never touched: this only copies books.
+
+**KEPUB** is the Kobo's own flavour of EPUB - faster page turns and better reading
+statistics. Tick *Send EPUBs as KEPUB* and EPUBs are converted on the way with
+[kepubify](https://github.com/pgaskin/kepubify), a free open-source tool you download
+once and point the setting at (or put on your `PATH`). PDFs and other formats go across
+as they are.
+
+A Kobo running **KOReader** is better served by the KOReader tab (over WiFi, with
+reading progress); its books folder on a Kobo is `/mnt/onboard`.
+
 ### Goodreads
 
 Every started book in the KOReader tab has a **📖** button. Press it and Shelfwright finds
@@ -352,9 +377,9 @@ window at all.
 <img src="docs/screenshots/settings.png" alt="The settings panel" width="720">
 </div>
 
-Eight tabs: **Account** (domain and secret key), **Downloads** (where files go), **Names**
+Nine tabs: **Account** (domain and secret key), **Downloads** (where files go), **Names**
 (the AI tidying), **Library** (Dropbox), **KOReader** (your device), **Calibre** (adding
-downloads to your Calibre library), **Privacy** (what is kept and sent, the diagnostic
+downloads to your Calibre library), **Kobo** (sending over USB), **Privacy** (what is kept and sent, the diagnostic
 log, and erasing your traces), and **Advanced** (developer mode).
 
 Some things save the moment you change them - the fast-downloads switch, developer mode,
@@ -455,6 +480,7 @@ password.
 | `koreader_lib.py` | SSH/SFTP to KOReader, and its reading-progress sidecars |
 | `goodreads_lib.py` | shelf and rating updates, and edition matching |
 | `calibre_lib.py` | adding downloads to your Calibre library |
+| `kobo_lib.py` | finding a Kobo plugged in by USB, copying books, KEPUB through kepubify |
 | `local_guard.py` | who may talk to the local server, and where the cover proxy may go |
 | `secret_store.py` | secrets encrypted at rest (DPAPI), and blanked in logs and errors |
 | `title_ai.py` | the optional Gemini naming pass |

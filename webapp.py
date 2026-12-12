@@ -42,6 +42,7 @@ import calibre_lib
 import desktop_lib
 import dropbox_lib
 import goodreads_lib
+import kobo_lib
 import koreader_lib
 import local_guard
 import secret_store
@@ -120,6 +121,7 @@ _state: dict[str, Any] = {
     "goodreads": None,      # {abandoned_shelf}
     "calibre": None,        # {enabled, calibredb, library, auto_add, tag}
     "diag_log": False,      # keep app.log - off unless asked for, to report a bug
+    "kobo": None,           # {auto, folder, kepub, kepubify} - Kobo over USB
 }
 _dbx: dropbox_lib.Dropbox | None = None
 _kor: koreader_lib.KOReader | None = None
@@ -221,6 +223,8 @@ def persist_config() -> None:
     if _state["calibre"] is not None:
         cfg["calibre"] = _state["calibre"]
     cfg["diag_log"] = bool(_state["diag_log"])
+    if _state["kobo"] is not None:
+        cfg["kobo"] = _state["kobo"]
     core.save_config(cfg)
 
 
@@ -323,6 +327,7 @@ def bootstrap_state(args: argparse.Namespace) -> None:
     _state["goodreads"] = cfg.get("goodreads")
     _state["calibre"] = cfg.get("calibre")
     _state["diag_log"] = bool(cfg.get("diag_log"))
+    _state["kobo"] = cfg.get("kobo")
     # no config file yet means nobody has ever set this up - walk them through it
     _state["show_tutorial"] = not core.CONFIG_PATH.is_file() and not cfg.get("tutorial_seen")
     load_queue()
@@ -710,7 +715,56 @@ def status_payload() -> dict[str, Any]:
         "koreader_ok": bool((_state["koreader"] or {}).get("host"))
                      and not _koreader_index["error"],
         **calibre_status(),
+        **kobo_status(),
     }
+
+
+def kobo_conf() -> dict[str, Any]:
+    conf = dict(_state["kobo"] or {})
+    conf.setdefault("auto", False)
+    conf.setdefault("folder", kobo_lib.DEFAULT_FOLDER)
+    conf.setdefault("kepub", False)
+    conf.setdefault("kepubify", "")
+    return conf
+
+
+def kobo_status() -> dict[str, Any]:
+    conf = kobo_conf()
+    return {"kobo_auto": bool(conf["auto"]), "kobo_folder": conf["folder"],
+            "kobo_kepub": bool(conf["kepub"]), "kobo_kepubify": conf["kepubify"]}
+
+
+def kobo_send(path: Path, result: core.Result | None) -> str:
+    """Copy one book to the plugged-in Kobo; a line for the downloads panel."""
+    kobos = kobo_lib.find_kobos()
+    if not kobos:
+        raise kobo_lib.KoboError("No Kobo plugged in - connect it by USB and try again.")
+    if len(kobos) > 1:
+        raise kobo_lib.KoboError("More than one Kobo is plugged in - keep just one.")
+    conf = kobo_conf()
+    kepubify = ""
+    if conf["kepub"]:
+        kepubify = kobo_lib.find_kepubify(conf["kepubify"])
+        if not kepubify:
+            raise kobo_lib.KoboError("KEPUB is on but kepubify was not found - "
+                                     "set it in Settings, or turn KEPUB off.")
+    folders = core.library_path(result)[0] if result is not None else []
+    status, where = kobo_lib.send(path, kobos[0], folders, conf["folder"], kepubify)
+    return ("already on the Kobo" if status == "already there"
+            else "sent to the Kobo - eject it to see the book")
+
+
+def send_to_kobo(job: dict[str, Any], result: core.Result, path: Path) -> None:
+    """After a download, when automatic sending is on. Never fails the download."""
+    if not kobo_conf()["auto"] or _state["dev"] or not path.is_file():
+        return
+    job["note"] = "sending to the Kobo"
+    try:
+        job["kobo"] = kobo_send(path, result)
+    except kobo_lib.KoboError as exc:
+        job["kobo"] = f"not sent to the Kobo: {exc}"
+    finally:
+        job["note"] = ""
 
 
 def calibre_status() -> dict[str, Any]:
@@ -1918,6 +1972,63 @@ def api_error(exc: Exception):
     return jsonify({"error": secret_store.redact(f"{type(exc).__name__}: {exc}")[:300]}), 500
 
 
+@app.post("/api/kobo/detect")
+def api_kobo_detect():
+    """Which Kobo is plugged in, and whether kepubify can be found."""
+    return jsonify({"kobos": [k.as_dict() for k in kobo_lib.find_kobos()],
+                    "kepubify": kobo_lib.find_kepubify(kobo_conf()["kepubify"])})
+
+
+@app.post("/api/kobo/settings")
+def api_kobo_settings():
+    data = request.get_json(silent=True) or {}
+    folder = (data.get("folder") or "").strip().strip("/\\")
+    if folder.startswith(".") or ".." in folder.replace("\\", "/").split("/"):
+        return jsonify({"error": "Pick a plain folder name for the Kobo."}), 400
+    kepubify = (data.get("kepubify") or "").strip()
+    kepub = bool(data.get("kepub"))
+    if kepub and not kobo_lib.find_kepubify(kepubify):
+        return jsonify({"error": "kepubify was not found there. Download it from "
+                                 "github.com/pgaskin/kepubify and point to it here."}), 400
+    _state["kobo"] = {"auto": bool(data.get("auto")), "folder": folder,
+                      "kepub": kepub, "kepubify": kepubify}
+    persist_config()
+    return jsonify(status_payload())
+
+
+@app.post("/api/kobo/send")
+def api_kobo_send():
+    """Send a finished download to the Kobo now."""
+    job_id = str((request.get_json(silent=True) or {}).get("id") or "")
+    with _lock:
+        job = _jobs.get(job_id)
+        result = _results.get(job["md5"]) if job and job.get("md5") else None
+    if job is None or job.get("status") != "done" or not job.get("path"):
+        return jsonify({"error": "That download is not on this computer."}), 404
+    try:
+        job["kobo"] = kobo_send(Path(job["path"]), result)
+    except kobo_lib.KoboError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify({"job": dict(job)})
+
+
+@app.post("/api/kobo/send-files")
+def api_kobo_send_files():
+    """Choose books on this computer (native dialog) and send them to the Kobo."""
+    chosen = [Path(p) for p in pick_files(_state["out_dir"]) if p]
+    if not chosen:
+        return jsonify({"cancelled": True})
+    sent, failed = [], []
+    for book in chosen:
+        try:
+            sent.append(f"{book.name}: {kobo_send(book, None)}")
+        except kobo_lib.KoboError as exc:
+            failed.append(f"{book.name}: {exc}")
+            if "plugged in" in str(exc):
+                break
+    return jsonify({"sent": sent, "failed": failed})
+
+
 @app.post("/api/calibre/detect")
 def api_calibre_detect():
     """Where Calibre, its library and its auto-add folder seem to be."""
@@ -2525,6 +2636,7 @@ def _finish_job(job: dict[str, Any], result: core.Result, path: Path,
     """Upload to the library if that is where it was headed, then close the job."""
     # before the library upload, which may delete the local copy afterwards
     send_to_calibre(job, result, path)
+    send_to_kobo(job, result, path)
     if dest in ("library", "both"):
         job["status"] = "uploading"
         folders, filename = core.library_path(result)

@@ -814,6 +814,7 @@
       <button class="settab" role="tab" data-tab="library">☁ Library</button>
       <button class="settab" role="tab" data-tab="koreader">📱 KOReader</button>
       <button class="settab" role="tab" data-tab="calibre">📚 Calibre</button>
+      <button class="settab" role="tab" data-tab="kobo">📘 Kobo</button>
       <button class="settab" role="tab" data-tab="privacy">🔒 Privacy</button>
       <button class="settab" role="tab" data-tab="advanced">🛠 Advanced</button>
     </div>
@@ -1005,6 +1006,51 @@
         <span class="hint" style="margin:0" id="calWho"></span>
         <button class="ghost" id="calSave" type="button">Check and save</button>
       </div>
+    </section>
+
+    <section class="group" data-pane="kobo">
+      <h3><span class="gi">📘</span> Kobo by USB <span class="tag">optional</span></h3>
+      <p class="hint" style="margin-top:0">
+        Copies books straight onto a Kobo plugged into this computer - no Calibre
+        needed. <strong>Calibre</strong> does more (what is on the device,
+        metadata, collections) and stays the better choice if you have it.
+        Reading KOReader on your Kobo? Use the KOReader tab instead.
+      </p>
+      <div class="connrow">
+        <span class="pill"><span class="dot" id="koboDot"></span><span id="koboWho">Not looked yet</span></span>
+        <span class="grow"></span>
+        <button class="ghost" id="koboFind" type="button">🔍 Look for a Kobo</button>
+      </div>
+      <label class="toggle" for="koboAuto">
+        <input type="checkbox" id="koboAuto">
+        <span class="tg"></span>
+        <span class="tgtext">
+          <strong>Send each download to the Kobo when it is plugged in</strong>
+          <em>Otherwise, use 📘 Kobo on a finished download, or Send books… below.</em>
+        </span>
+      </label>
+      <label for="koboFolder">Folder on the Kobo</label>
+      <input id="koboFolder" placeholder="Shelfwright">
+      <p class="hint">Books are filed in it by author and series. The Kobo's own
+        library lists them all wherever they sit.</p>
+      <label class="toggle" for="koboKepub">
+        <input type="checkbox" id="koboKepub">
+        <span class="tg"></span>
+        <span class="tgtext">
+          <strong>Send EPUBs as KEPUB</strong>
+          <em>Kobo's own format: faster page turns and better reading statistics.
+              Needs kepubify, free from github.com/pgaskin/kepubify.</em>
+        </span>
+      </label>
+      <label for="koboKepubify">kepubify program</label>
+      <input id="koboKepubify" placeholder="leave empty if kepubify is on your PATH">
+      <div class="withbtn" style="margin-top:10px">
+        <button class="ghost" id="koboSendFiles" type="button">📤 Send books…</button>
+        <span class="grow"></span>
+        <button class="ghost" id="koboSave" type="button">Check and save</button>
+      </div>
+      <p class="hint"><strong>Then eject the Kobo</strong> (Windows: <em>Safely remove
+        hardware</em>) before unplugging it: that is when it adds the new books.</p>
     </section>
 
     <section class="group" data-pane="privacy">
@@ -1651,6 +1697,10 @@ function renderStatus() {
   if (!$("korUser").value) $("korUser").value = STATUS.koreader_user || "root";
   if (!$("korRoot").value) $("korRoot").value = STATUS.koreader_root || "/mnt/us/books";
   if (!$("korKey").value) $("korKey").value = STATUS.koreader_key || "";
+  $("koboAuto").checked = !!STATUS.kobo_auto;
+  $("koboKepub").checked = !!STATUS.kobo_kepub;
+  if (!$("koboFolder").value) $("koboFolder").value = STATUS.kobo_folder ?? "Shelfwright";
+  if (!$("koboKepubify").value) $("koboKepubify").value = STATUS.kobo_kepubify || "";
   $("diagLog").checked = !!STATUS.diag_log;
   $("diagWhere").textContent = !STATUS.frozen
     ? "Running from source: output goes to your terminal and nothing is written."
@@ -1812,6 +1862,53 @@ $("korTest").onclick = async () => {
   } catch (e) { modalMessage(e.message, "err"); }
   $("korTest").disabled = false;
   $("korTest").textContent = was;
+};
+
+// ---------- Kobo by USB ----------
+async function koboFind() {
+  const btn = $("koboFind");
+  btn.disabled = true;
+  try {
+    const res = await api("/api/kobo/detect", {});
+    const k = res.kobos[0];
+    $("koboDot").className = "dot" + (k ? " on" : "");
+    $("koboWho").textContent = !res.kobos.length ? "No Kobo plugged in"
+      : res.kobos.length > 1 ? "More than one Kobo plugged in"
+      : `${k.label} on ${k.root}` + (k.firmware ? ` \u00b7 firmware ${k.firmware}` : "") +
+        ` \u00b7 ${(k.free / 1073741824).toFixed(1)} GB free`;
+    if (res.kepubify && !$("koboKepubify").value) $("koboKepubify").value = res.kepubify;
+  } catch (e) { modalMessage(e.message, "err"); }
+  btn.disabled = false;
+}
+$("koboFind").onclick = koboFind;
+
+$("koboSave").onclick = async () => {
+  const btn = $("koboSave");
+  btn.disabled = true;
+  try {
+    applyStatus(await api("/api/kobo/settings", {
+      auto: $("koboAuto").checked, folder: $("koboFolder").value.trim(),
+      kepub: $("koboKepub").checked, kepubify: $("koboKepubify").value.trim(),
+    }));
+    modalMessage("");
+    toast("Kobo settings saved");
+  } catch (e) { modalMessage(e.message, "err"); }
+  btn.disabled = false;
+};
+
+$("koboSendFiles").onclick = async () => {
+  const btn = $("koboSendFiles");
+  btn.disabled = true;
+  try {
+    const res = await api("/api/kobo/send-files", {});
+    if (!res.cancelled) {
+      const ok = res.sent.length, bad = res.failed.length;
+      modalMessage(bad ? res.failed.join("\n") : "", bad ? "err" : "");
+      toast(ok ? `${ok} book${ok > 1 ? "s" : ""} on the Kobo - eject it to see them`
+               : "Nothing was sent", ok ? undefined : "err");
+    }
+  } catch (e) { modalMessage(e.message, "err"); }
+  btn.disabled = false;
 };
 
 // ---------- privacy ----------
@@ -2128,7 +2225,11 @@ function showSettingsPane(pane) {
   });
 }
 document.querySelectorAll("#settings .settab").forEach(tab => {
-  tab.onclick = () => showSettingsPane(tab.dataset.tab);
+  tab.onclick = () => {
+    showSettingsPane(tab.dataset.tab);
+    // opening the Kobo tab is the moment to look for one
+    if (tab.dataset.tab === "kobo" && typeof koboFind === "function") koboFind();
+  };
 });
 
 // Developer mode is for working on the app, not using it, so its tab is out of
@@ -3733,9 +3834,11 @@ function renderJobs(jobs) {
     const note = j.status === "error" ? j.error
                : j.status === "skipped" ? j.error + " - " + j.path
                : j.note ? j.note
-               : [j.path || "", j.calibre ? "\u{1F4DA} " + j.calibre : ""]
+               : [j.path || "", j.calibre ? "\u{1F4DA} " + j.calibre : "",
+                  j.kobo ? "\u{1F4D8} " + j.kobo : ""]
                    .filter(Boolean).join(" \u00b7 ");
     const canRetry = j.status === "error" || j.status === "skipped";
+    const canKobo = j.status === "done" && !!j.path;
     return `<div class="card job ${j.status}">
       <div class="top">
         <span class="name">${esc(j.title)}</span>
@@ -3747,8 +3850,10 @@ function renderJobs(jobs) {
       ${note ? `<div class="note">${esc(note)}</div>` : ""}
       ${j.needs_you ? `<div class="note needsyou">\u270B Solve the captcha in the
          browser window \u2014 this carries on by itself afterwards.</div>` : ""}
-      ${(canRetry || ["linking", "downloading", "uploading"].includes(j.status))
+      ${(canRetry || canKobo || ["linking", "downloading", "uploading"].includes(j.status))
         ? `<div class="actions">
+             ${canKobo ? `<button class="ghost" data-kobo="${j.id}"
+               title="Copy to the Kobo plugged in by USB">\u{1F4D8} Kobo</button>` : ""}
              ${["linking", "downloading", "uploading"].includes(j.status)
                ? `<button class="ghost" data-cancel="${j.id}">\u2715 Stop</button>` : ""}
              ${canRetry ? `<button class="ghost retry" data-retry="${j.id}">↻ ${
@@ -3767,6 +3872,16 @@ function renderJobs(jobs) {
       btn.disabled = true;
       try { await api("/api/jobs/cancel", {id: btn.dataset.cancel}); poll(true); }
       catch (e) { btn.disabled = false; message(e.message, "err"); }
+    };
+  });
+  $("jobs").querySelectorAll("button[data-kobo]").forEach(btn => {
+    btn.onclick = async () => {
+      btn.disabled = true;
+      try {
+        const res = await api("/api/kobo/send", {id: btn.dataset.kobo});
+        toast(res.job.kobo);
+        poll(true);
+      } catch (e) { btn.disabled = false; message(e.message, "err"); }
     };
   });
   $("jobs").querySelectorAll("button[data-retry]").forEach(btn => {
