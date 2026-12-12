@@ -336,6 +336,27 @@ statistics. Tick *Send EPUBs as KEPUB* and EPUBs are converted on the way with
 once and point the setting at (or put on your `PATH`). PDFs and other formats go across
 as they are.
 
+#### Kobo over WiFi - no cable
+
+A Kobo has a simple web browser, and a book it downloads goes straight into its library.
+So **Settings → Kobo → Share this session's downloads** (or **Share files…**) shows the
+books on a small page on your WiFi for 15 minutes, with an address and a 6-digit code.
+On the Kobo: **More → Beta features → Web browser**, type the address, then the code,
+and tap a book. Same WiFi for both; the first time, Windows may ask to let the app use
+the network - allow it on *private* networks only.
+
+It is a separate, deliberately small server - the app itself still only listens on
+`127.0.0.1`:
+
+- it listens on this computer's local-network address and answers only devices on a
+  private network - nothing reaches it from the internet;
+- it serves only the books chosen for this share, read-only;
+- everything needs the code, which is new every time, and ten wrong codes end the share;
+- it stops by itself after 15 minutes (or with **Stop sharing**), and keeps no log.
+
+With *Send EPUBs as KEPUB* on, EPUBs are shared as KEPUB. Any reader or phone with a
+browser on the same WiFi can use the page the same way.
+
 A Kobo running **KOReader** is better served by the KOReader tab (over WiFi, with
 reading progress); its books folder on a Kobo is `/mnt/onboard`.
 
@@ -481,6 +502,7 @@ password.
 | `goodreads_lib.py` | shelf and rating updates, and edition matching |
 | `calibre_lib.py` | adding downloads to your Calibre library |
 | `kobo_lib.py` | finding a Kobo plugged in by USB, copying books, KEPUB through kepubify |
+| `share_lib.py` | the temporary WiFi share a reader's web browser downloads books from |
 | `local_guard.py` | who may talk to the local server, and where the cover proxy may go |
 | `secret_store.py` | secrets encrypted at rest (DPAPI), and blanked in logs and errors |
 | `title_ai.py` | the optional Gemini naming pass |

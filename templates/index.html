@@ -294,6 +294,10 @@
   .tgtext strong { font-size: 13.5px; font-weight: 600; color: var(--ink); }
   .tgtext em { font-size: 12px; color: var(--muted); font-style: normal; line-height: 1.45; }
   #aiFields { padding-left: 50px; }
+  .sharebox { border: 1px solid var(--line, #444); border-radius: 10px;
+              padding: 12px 14px; margin-top: 10px; }
+  .sharebig { font-size: 22px; font-weight: 700; letter-spacing: .04em;
+              font-family: ui-monospace, Consolas, monospace; }
   #aiFields[aria-disabled="true"], #calFields[aria-disabled="true"] { opacity: .45; pointer-events: none; }
   @media (max-width: 560px) { #aiFields { padding-left: 0; } }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -1051,6 +1055,27 @@
       </div>
       <p class="hint"><strong>Then eject the Kobo</strong> (Windows: <em>Safely remove
         hardware</em>) before unplugging it: that is when it adds the new books.</p>
+
+      <h3 style="margin-top:20px"><span class="gi">📶</span> Kobo over WiFi
+        <span class="tag">no cable</span></h3>
+      <p class="hint" style="margin-top:0">
+        For a few minutes, this computer shows the books on a small page that the
+        Kobo's web browser can open - same WiFi for both. On the Kobo:
+        <strong>More → Beta features → Web browser</strong>, type the address and
+        the code shown here, then tap a book. The first time, Windows may ask to
+        let the app use the network: allow it on <em>private</em> networks.
+      </p>
+      <div class="withbtn">
+        <button class="ghost" id="shareSession" type="button">📶 Share this session's downloads</button>
+        <button class="ghost" id="shareFiles" type="button">📂 Share files…</button>
+      </div>
+      <div id="shareBox" class="sharebox" hidden>
+        <div class="sharebig"><span id="shareUrl"></span></div>
+        <div>Code <span class="sharebig" id="shareCode"></span></div>
+        <p class="hint" id="shareInfo"></p>
+        <button class="ghost danger" id="shareStop" type="button">Stop sharing</button>
+      </div>
+      <p class="hint" id="shareEnded"></p>
     </section>
 
     <section class="group" data-pane="privacy">
@@ -1909,6 +1934,43 @@ $("koboSendFiles").onclick = async () => {
     }
   } catch (e) { modalMessage(e.message, "err"); }
   btn.disabled = false;
+};
+
+// ---------- Kobo over WiFi ----------
+let shareTimer = null;
+function renderShare(st) {
+  const on = !!st.active;
+  $("shareBox").hidden = !on;
+  if (on) {
+    $("shareUrl").textContent = st.url;
+    $("shareCode").textContent = st.code;
+    const m = Math.floor(st.seconds_left / 60), sec = String(st.seconds_left % 60).padStart(2, "0");
+    $("shareInfo").textContent = `${st.books.length} book${st.books.length > 1 ? "s" : ""} shared` +
+      ` \u00b7 ${st.taken.length} taken \u00b7 stops in ${m}:${sec}`;
+  }
+  $("shareEnded").textContent = !on && st.ended ? "Sharing ended: " + st.ended +
+    (st.taken && st.taken.length ? ` \u2014 ${st.taken.length} book(s) taken.` : ".") : "";
+  if (on && !shareTimer) {
+    shareTimer = setInterval(async () => {
+      try { renderShare(await api("/api/share/status")); } catch (e) {}
+    }, 2000);
+  } else if (!on && shareTimer) {
+    clearInterval(shareTimer);
+    shareTimer = null;
+  }
+}
+async function shareStart(source, btn) {
+  btn.disabled = true;
+  try {
+    const st = await api("/api/share/start", {source});
+    if (!st.cancelled) { modalMessage(""); renderShare(st); }
+  } catch (e) { modalMessage(e.message, "err"); }
+  btn.disabled = false;
+}
+$("shareSession").onclick = () => shareStart("session", $("shareSession"));
+$("shareFiles").onclick = () => shareStart("files", $("shareFiles"));
+$("shareStop").onclick = async () => {
+  try { renderShare(await api("/api/share/stop", {})); } catch (e) { modalMessage(e.message, "err"); }
 };
 
 // ---------- privacy ----------

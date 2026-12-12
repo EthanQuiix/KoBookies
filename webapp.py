@@ -46,6 +46,7 @@ import kobo_lib
 import koreader_lib
 import local_guard
 import secret_store
+import share_lib
 import slow_lib
 
 
@@ -1970,6 +1971,93 @@ def api_error(exc: Exception):
         return jsonify({"error": f"{exc.code} {exc.name} - {request.path}"}), exc.code
     app.logger.exception("%s failed", request.path)
     return jsonify({"error": secret_store.redact(f"{type(exc).__name__}: {exc}")[:300]}), 500
+
+
+# --------------------------------------------------------------------------- #
+# WiFi share: the reader's web browser downloads the books (see share_lib)
+# --------------------------------------------------------------------------- #
+
+_share = share_lib.ShareServer()
+_share_tmp: dict[str, Any] = {"dir": None}
+
+
+def _share_cleanup() -> None:
+    """Converted KEPUB copies live only as long as the share."""
+    import shutil
+    if _share_tmp["dir"]:
+        shutil.rmtree(_share_tmp["dir"], ignore_errors=True)
+        _share_tmp["dir"] = None
+
+
+def _share_books(paths: list[Path]) -> list[share_lib.Book]:
+    """The chosen files as the reader will see them, as KEPUB if that is on."""
+    import tempfile
+    conf = kobo_conf()
+    kepubify = kobo_lib.find_kepubify(conf["kepubify"]) if conf["kepub"] else ""
+    if conf["kepub"] and not kepubify:
+        raise share_lib.ShareError("KEPUB is on but kepubify was not found - set it "
+                                   "in Settings, or turn KEPUB off.")
+    books, seen = [], set()
+    for path in paths:
+        if not path.is_file() or path.name in seen:
+            continue
+        ext = path.name.lower().rsplit(".", 1)[-1] if "." in path.name else ""
+        if ext not in kobo_lib.FORMATS:
+            continue
+        seen.add(path.name)
+        if kepubify and ext == "epub":
+            if not _share_tmp["dir"]:
+                _share_tmp["dir"] = tempfile.mkdtemp(prefix="share-")
+            try:
+                made = kobo_lib.to_kepub(kepubify, path, Path(_share_tmp["dir"]))
+            except kobo_lib.KoboError as exc:
+                raise share_lib.ShareError(f"{path.name}: {exc}") from exc
+            books.append(share_lib.Book(made, path.name[:-len(".epub")] + ".kepub.epub"))
+        else:
+            books.append(share_lib.Book(path, path.name))
+    return books
+
+
+@app.post("/api/share/start")
+def api_share_start():
+    """Start sharing: this session's downloads, or files chosen now."""
+    source = ((request.get_json(silent=True) or {}).get("source") or "session")
+    if source == "files":
+        paths = [Path(p) for p in pick_files(_state["out_dir"]) if p]
+        if not paths:
+            return jsonify({"cancelled": True, **_share.status()})
+    else:
+        with _lock:
+            paths = [Path(j["path"]) for j in _jobs.values()
+                     if j.get("status") == "done" and j.get("path")]
+    _share.stop()
+    _share_cleanup()
+    try:
+        books = _share_books(paths)
+        if not books:
+            raise share_lib.ShareError(
+                "No book to share - download some first, or choose files." if
+                source != "files" else "None of those files is a book a reader opens.")
+        _share.start(books)
+    except share_lib.ShareError as exc:
+        _share_cleanup()
+        return jsonify({"error": str(exc)}), 400
+    return jsonify(_share.status())
+
+
+@app.post("/api/share/stop")
+def api_share_stop():
+    _share.stop()
+    _share_cleanup()
+    return jsonify(_share.status())
+
+
+@app.get("/api/share/status")
+def api_share_status():
+    status = _share.status()
+    if not status["active"] and _share_tmp["dir"]:
+        _share_cleanup()                 # it timed out by itself
+    return jsonify(status)
 
 
 @app.post("/api/kobo/detect")
