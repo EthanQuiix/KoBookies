@@ -18,6 +18,7 @@ import argparse
 import itertools
 import json
 import os
+import secrets
 import socket
 import subprocess
 import sys
@@ -36,10 +37,12 @@ except ImportError:  # pragma: no cover
     sys.exit("Missing dependencies. Run:  python -m pip install -r requirements.txt")
 
 import annas_downloader as core
+import calibre_lib
 import desktop_lib
 import dropbox_lib
 import goodreads_lib
 import koreader_lib
+import local_guard
 import slow_lib
 
 
@@ -52,6 +55,32 @@ def template_dir() -> str:
 
 
 app = Flask(__name__, template_folder=template_dir())
+
+# Who may talk to the server: see local_guard. The token is new every launch and
+# only ever reaches the app's own page, inside the HTML it serves; the hosts are
+# narrowed to the real port once main() has picked one.
+_guard: dict[str, Any] = {
+    "token": secrets.token_urlsafe(32),
+    "hosts": local_guard.allowed_hosts("127.0.0.1", 8765),
+}
+
+
+@app.before_request
+def refuse_foreign_requests():
+    why = local_guard.check_request(request.method, request.headers,
+                                    _guard["hosts"], _guard["token"])
+    if why:
+        return jsonify({"error": f"refused: {why}"}), 403
+    return None
+
+
+@app.after_request
+def harden_response(reply):
+    reply.headers.setdefault("X-Content-Type-Options", "nosniff")
+    reply.headers.setdefault("X-Frame-Options", "DENY")
+    reply.headers.setdefault("Referrer-Policy", "no-referrer")
+    reply.headers.setdefault("Cross-Origin-Resource-Policy", "same-origin")
+    return reply
 
 TIMEOUT = 60
 
@@ -75,6 +104,7 @@ _state: dict[str, Any] = {
     "koreader": None,         # {host, port, user, password, key_path, root, fingerprint}
     "fast_enabled": True,   # spend fast credits when there are any
     "goodreads": None,      # {abandoned_shelf}
+    "calibre": None,        # {enabled, calibredb, library, auto_add, tag}
 }
 _dbx: dropbox_lib.Dropbox | None = None
 _kor: koreader_lib.KOReader | None = None
@@ -169,6 +199,8 @@ def persist_config() -> None:
     cfg.pop("kindle", None)          # the same settings under their older name
     if _state["goodreads"] is not None:
         cfg["goodreads"] = _state["goodreads"]
+    if _state["calibre"] is not None:
+        cfg["calibre"] = _state["calibre"]
     core.save_config(cfg)
 
 
@@ -269,6 +301,7 @@ def bootstrap_state(args: argparse.Namespace) -> None:
     # still has that key, and losing it would silently forget their reader.
     _state["koreader"] = cfg.get("koreader") or cfg.get("kindle")
     _state["goodreads"] = cfg.get("goodreads")
+    _state["calibre"] = cfg.get("calibre")
     # no config file yet means nobody has ever set this up - walk them through it
     _state["show_tutorial"] = not core.CONFIG_PATH.is_file() and not cfg.get("tutorial_seen")
     load_queue()
@@ -648,7 +681,57 @@ def status_payload() -> dict[str, Any]:
         "library_ok": dbx() is not None and not _library["error"],
         "koreader_ok": bool((_state["koreader"] or {}).get("host"))
                      and not _koreader_index["error"],
+        **calibre_status(),
     }
+
+
+def calibre_status() -> dict[str, Any]:
+    conf = _state["calibre"] or {}
+    return {
+        "calibre_enabled": bool(conf.get("enabled")),
+        "calibre_cmd": conf.get("calibredb") or "",
+        "calibre_library": conf.get("library") or "",
+        "calibre_auto_add": conf.get("auto_add") or "",
+        "calibre_tag": conf.get("tag", calibre_lib.DEFAULT_TAG),
+    }
+
+
+def calibre_fields(result: core.Result) -> dict[str, str]:
+    """What Calibre is told about a book: the AI pass's answer when there is one."""
+    ai = result.ai_meta or {}
+    lang = (result.languages[0] if result.languages else "").split("-")[0]
+    return {
+        "title": (ai.get("title") or " ".join(result.title.split())).strip(),
+        "author": (ai.get("author") or core.normalize_author(result.author)).strip(),
+        "series": (ai.get("series") or "").strip(),
+        "series_index": (ai.get("series_index") or "").strip(),
+        "language": lang,
+    }
+
+
+def send_to_calibre(job: dict[str, Any], result: core.Result, path: Path) -> None:
+    """
+    Add a finished download to Calibre, when that is switched on.
+
+    Never fails the download: the book is already safely on disk, so a Calibre
+    problem is reported on the job and the rest carries on.
+    """
+    conf = _state["calibre"] or {}
+    if not conf.get("enabled") or _state["dev"] or not path.is_file():
+        return
+    job["note"] = "adding to Calibre"
+    try:
+        added = calibre_lib.add_book(
+            calibre_lib.find_calibredb(conf.get("calibredb") or ""),
+            conf.get("library") or "", path, calibre_fields(result),
+            tag=conf.get("tag", calibre_lib.DEFAULT_TAG),
+            auto_add=conf.get("auto_add") or "")
+        job["calibre"] = added.detail
+    except calibre_lib.CalibreError as exc:
+        job["calibre"] = f"not added to Calibre: {exc}"
+        app.logger.warning("Calibre add failed for %s: %s", result.md5[:8], exc)
+    finally:
+        job["note"] = ""
 
 
 # --------------------------------------------------------------------------- #
@@ -657,7 +740,8 @@ def status_payload() -> dict[str, Any]:
 
 @app.get("/")
 def index():
-    return render_template("index.html", status=status_payload())
+    return render_template("index.html", status=status_payload(),
+                           token=_guard["token"])
 
 
 @app.get("/api/status")
@@ -1580,18 +1664,43 @@ def cover_tries(url: str) -> list[tuple[str, str]]:
     return [(h, urlunsplit(parts._replace(netloc=h))) for h in hosts]
 
 
+COVER_MAX_REDIRECTS = 3
+# what the proxy will hand back: raster formats only. An SVG is an image/* too,
+# but it is a document that can carry script, and it is served from our origin
+COVER_TYPES = ("image/jpeg", "image/jpg", "image/png", "image/gif",
+               "image/webp", "image/avif")
+
+
 def fetch_cover(url: str) -> tuple[bytes, str] | None:
-    """One cover as (bytes, content type), or None if that address will not give it."""
+    """
+    One cover as (bytes, content type), or None if that address will not give it.
+
+    Redirects are followed by hand so that every hop is held to the same rule as
+    the first: https, and a host on the public internet - never this machine or
+    the local network (see local_guard.public_https_url).
+    """
     try:
-        answer = core.requests.get(
-            url, timeout=20, stream=True,
-            headers={"User-Agent": core.USER_AGENT,
-                     "Referer": f"https://{_state['domain']}/"})
-        answer.raise_for_status()
-        kind = (answer.headers.get("Content-Type") or "").lower()
-        if not kind.startswith("image/"):
-            return None                    # a wall page, served with a straight face
-        blob = answer.raw.read(COVER_MAX_BYTES + 1, decode_content=True)
+        for _ in range(COVER_MAX_REDIRECTS + 1):
+            if not local_guard.public_https_url(url):
+                return None
+            answer = core.requests.get(
+                url, timeout=20, stream=True, allow_redirects=False,
+                headers={"User-Agent": core.USER_AGENT,
+                         "Referer": f"https://{_state['domain']}/"})
+            if answer.is_redirect:
+                from urllib.parse import urljoin
+                url = urljoin(url, answer.headers.get("Location") or "")
+                answer.close()
+                continue
+            break
+        else:
+            return None
+        with answer:
+            answer.raise_for_status()
+            kind = (answer.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if kind not in COVER_TYPES:
+                return None                # a wall page, served with a straight face
+            blob = answer.raw.read(COVER_MAX_BYTES + 1, decode_content=True)
     except Exception:
         return None
     return (blob, kind) if 0 < len(blob) <= COVER_MAX_BYTES else None
@@ -1713,6 +1822,59 @@ def api_error(exc: Exception):
         return jsonify({"error": f"{exc.code} {exc.name} - {request.path}"}), exc.code
     app.logger.exception("%s failed", request.path)
     return jsonify({"error": f"{type(exc).__name__}: {exc}"[:300]}), 500
+
+
+@app.post("/api/calibre/detect")
+def api_calibre_detect():
+    """Where Calibre, its library and its auto-add folder seem to be."""
+    found = calibre_lib.detect()
+    if found["calibredb"]:
+        try:
+            found["version"] = calibre_lib.version(found["calibredb"])
+        except calibre_lib.CalibreError:
+            found["version"] = ""
+    return jsonify(found)
+
+
+@app.post("/api/calibre/settings")
+def api_calibre_settings():
+    """Save the Calibre settings, checking each part as it goes."""
+    data = request.get_json(silent=True) or {}
+    enabled = bool(data.get("enabled"))
+    exe = (data.get("calibredb") or "").strip()
+    library = (data.get("library") or "").strip()
+    auto_add = (data.get("auto_add") or "").strip()
+    tag = (data.get("tag") or "").strip().replace(",", " ")[:40]
+
+    conf = {"enabled": enabled, "calibredb": exe, "library": library,
+            "auto_add": auto_add, "tag": tag}
+    if enabled:
+        found = calibre_lib.find_calibredb(exe)
+        if not found:
+            return jsonify({"error": "calibredb was not found there. It sits in "
+                                     "Calibre's install folder, usually "
+                                     "C:\\Program Files\\Calibre2\\calibredb.exe"}), 400
+        if not calibre_lib.is_library(library):
+            return jsonify({"error": "That folder is not a Calibre library - it "
+                                     "should hold a file called metadata.db."}), 400
+        if auto_add and not Path(auto_add).is_dir():
+            return jsonify({"error": "The auto-add folder does not exist."}), 400
+        try:
+            ver = calibre_lib.version(found)
+        except calibre_lib.CalibreError as exc:
+            return jsonify({"error": str(exc)}), 400
+    else:
+        ver = ""
+    _state["calibre"] = conf
+    persist_config()
+    return jsonify({**status_payload(), "calibre_version": ver})
+
+
+@app.post("/api/calibre/pick")
+def api_calibre_pick():
+    """A folder chooser for the Calibre settings. Chooses only; Save stores it."""
+    start = ((request.get_json(silent=True) or {}).get("initial") or "").strip()
+    return jsonify({"path": pick_folder(start or str(Path.home()))})
 
 
 @app.post("/api/browse")
@@ -2267,6 +2429,8 @@ def _run_job(job: dict[str, Any], result: core.Result,
 def _finish_job(job: dict[str, Any], result: core.Result, path: Path,
                 dest: str, quota: bool = True) -> None:
     """Upload to the library if that is where it was headed, then close the job."""
+    # before the library upload, which may delete the local copy afterwards
+    send_to_calibre(job, result, path)
     if dest in ("library", "both"):
         job["status"] = "uploading"
         folders, filename = core.library_path(result)
@@ -2592,6 +2756,7 @@ def main() -> int:
     port = free_port(args.host, args.port)
     if port != args.port:
         print(f"  (port {args.port} was busy, using {port} instead)")
+    _guard["hosts"] = local_guard.allowed_hosts(args.host, port)
 
     url = f"http://{'127.0.0.1' if args.host == '0.0.0.0' else args.host}:{port}"
     print(f"Shelfwright  ->  {url}")

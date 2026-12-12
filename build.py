@@ -89,6 +89,8 @@ def main() -> int:
         "--hidden-import", "slow_lib",
         "--hidden-import", "goodreads_lib",
         "--hidden-import", "desktop_lib",
+        "--hidden-import", "local_guard",
+        "--hidden-import", "calibre_lib",
         "--hidden-import", "paramiko",
         "--noconfirm",
         "--clean",

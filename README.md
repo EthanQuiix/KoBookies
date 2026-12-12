@@ -261,6 +261,10 @@ If you read with KOReader - on a Kindle, a Kobo, a PocketBook, anything it runs 
 Shelfwright can talk to your device over your WiFi - no cable. In KOReader open **Network → SSH server** and start it; it shows the
 address and port to put in Settings.
 
+The **Books folder** setting defaults to `/mnt/us/books`, which is where a Kindle keeps
+them. On a Kobo, internal storage is `/mnt/onboard`, so use that, or a folder inside it.
+Reading the stock Kobo software instead of KOReader? See [Calibre](#calibre-and-a-kobo).
+
 <div align="center">
 <img src="docs/screenshots/koreader.png" alt="The KOReader tab, inside an author folder" width="880">
 </div>
@@ -281,6 +285,32 @@ copy.
 
 You can also set a book's status from the app: mark it finished, put it on hold, or reset
 it entirely. KOReader only notices these changes after it restarts.
+
+### Calibre (and a Kobo)
+
+Turn on **Settings → Calibre** and every book you download is added to your Calibre
+library as soon as it lands, with the author, title, and - when the naming pass found
+them - the series and its number already filled in. Each one gets a tag (`Shelfwright`
+unless you change it), so `tags:Shelfwright` in Calibre's search bar lists them all.
+
+This is the way to a Kobo, or any reader running its own software rather than
+KOReader. Plug the reader in by USB, and send the books from Calibre: Calibre knows the
+device, handles the format, and keeps track of what is on it. Shelfwright does not try
+to do that part itself.
+
+**Find Calibre** fills the settings in for you: it looks for `calibredb`, Calibre's
+command-line tool, where the installer puts it, and reads which library Calibre last
+had open. **Check and save** makes sure both are really there before switching it on.
+
+- **Calibre keeps its library to itself while it is open.** `calibredb` is refused
+  while the Calibre window is running. If you set an **auto-add folder** - the same one
+  as in Calibre under *Preferences → Adding books → Automatic adding* - the book is
+  copied there instead, and Calibre imports it by itself. Otherwise the download still
+  finishes; its line in the downloads panel says it was not added, and why.
+- **Nothing is ever replaced.** A book Calibre already has (same title and author) is
+  left alone, and the downloads panel says so.
+- Adding to Calibre never costs a download: if it fails, the file is still in your
+  download folder.
 
 ### Goodreads
 
@@ -320,14 +350,15 @@ window at all.
 <img src="docs/screenshots/settings.png" alt="The settings panel" width="720">
 </div>
 
-Six tabs: **Account** (domain and secret key), **Downloads** (where files go), **Names**
-(the AI tidying), **Library** (Dropbox), **KOReader** (your device), and **Advanced**
-(developer mode).
+Seven tabs: **Account** (domain and secret key), **Downloads** (where files go), **Names**
+(the AI tidying), **Library** (Dropbox), **KOReader** (your device), **Calibre** (adding
+downloads to your Calibre library), and **Advanced** (developer mode).
 
 Some things save the moment you change them - the fast-downloads switch, developer mode,
 the **Save to** destination, and the download folder, which is why that box is read-only
 and changed with **Browse…** rather than typed into. The rest need the **Save settings**
-button, and the KOReader page is written by **Test connection**, so you find out it works
+button, the Calibre page is written by **Check and save**, and the KOReader page by
+**Test connection**, so you find out it works
 at the same moment it is stored.
 
 Both collection tabs are always visible. If something is not set up yet, the tab explains
@@ -397,6 +428,21 @@ bookmark for that book. The Goodreads sign-in happens in a real window you drive
 - the app never sees the password - and a weak edition match is refused rather than
 guessed, because a wrong guess lands on a public profile.
 
+**The local server only answers its own page.** Listening on `127.0.0.1` keeps other
+computers out, but not other web pages: any site open in any browser on the machine
+can send requests to `127.0.0.1` too. So every request has to name one of the app's own
+addresses in its `Host` header (which stops DNS rebinding), a request a browser marks
+as coming from another site is refused, and anything that changes state must carry a
+token that is new every launch and only ever appears inside the app's own page. See
+`local_guard.py`. The same goes outward: the cover proxy only fetches https from the
+public internet, checked again at every redirect, so it cannot be pointed at your
+router or anything else on your network.
+
+**The reader's SSH identity is checked before the password is sent.** The first
+connection pins the device's host key, and a different key later is refused during the
+handshake, before any login, so a machine pretending to be your reader never gets the
+password.
+
 | Module | What it is |
 | --- | --- |
 | `webapp.py` | the Flask server and every API route - the app itself |
@@ -405,6 +451,8 @@ guessed, because a wrong guess lands on a public profile.
 | `dropbox_lib.py` | the cloud library |
 | `koreader_lib.py` | SSH/SFTP to KOReader, and its reading-progress sidecars |
 | `goodreads_lib.py` | shelf and rating updates, and edition matching |
+| `calibre_lib.py` | adding downloads to your Calibre library |
+| `local_guard.py` | who may talk to the local server, and where the cover proxy may go |
 | `title_ai.py` | the optional Gemini naming pass |
 | `desktop_lib.py` | the native window |
 | `templates/index.html` | the entire front end, in one file |
@@ -463,9 +511,10 @@ architecture, the decisions and the review are mine; a good deal of the typing w
 ## Building it yourself
 
 ```powershell
-python -m pip install -r requirements.txt pyinstaller playwright
+python -m pip install -r requirements.txt pyinstaller playwright pytest
 
 python webapp.py                 # run from source
+python -m pytest tests           # the tests: no network, no Calibre, no reader needed
 python build.py --setup          # -> dist/Shelfwright.exe AND dist/ShelfwrightSetup.exe
 ```
 

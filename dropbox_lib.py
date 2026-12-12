@@ -22,6 +22,8 @@ Set-up, once, by the person using the app:
 
 from __future__ import annotations
 
+import re
+
 import base64
 import hashlib
 import json
@@ -41,6 +43,19 @@ CONTENT = "https://content.dropboxapi.com"
 SIMPLE_LIMIT = 140 * 1024 * 1024
 CHUNK = 8 * 1024 * 1024
 TIMEOUT = 60
+
+
+def local_name(remote_path: str) -> str:
+    """
+    The last part of a remote path, safe to use as a file name on this machine.
+
+    Remote names come from another system with other rules: a backslash is an
+    ordinary character on the reader or in Dropbox, but a folder separator on
+    Windows, so "..\\..\\x.epub" would otherwise land outside the folder.
+    """
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", remote_path.rsplit("/", 1)[-1])
+    name = name.strip(" .")
+    return name or "book"
 
 
 class DropboxError(RuntimeError):
@@ -198,7 +213,7 @@ class Dropbox:
             self._check(resp, "the download")          # always raises
 
         out_dir.mkdir(parents=True, exist_ok=True)
-        dest = out_dir / (path.rsplit("/", 1)[-1] or "book")
+        dest = out_dir / local_name(path)
         stem, suffix, n = dest.stem, dest.suffix, 2
         while dest.exists():
             dest = out_dir / f"{stem} ({n}){suffix}"

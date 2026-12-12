@@ -49,6 +49,19 @@ BOOK_EXTS = {
 SKIP_DIRS = {".sdr", ".kobo", ".adobe-digital-editions", "system", ".git"}
 
 
+def local_name(remote_path: str) -> str:
+    """
+    The last part of a remote path, safe to use as a file name on this machine.
+
+    Remote names come from another system with other rules: a backslash is an
+    ordinary character on the reader or in Dropbox, but a folder separator on
+    Windows, so "..\\..\\x.epub" would otherwise land outside the folder.
+    """
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", remote_path.rsplit("/", 1)[-1])
+    name = name.strip(" .")
+    return name or "book"
+
+
 class KOReaderError(RuntimeError):
     """Anything that went wrong, phrased for a person rather than a log."""
 
@@ -325,6 +338,42 @@ def fingerprint(key: Any) -> str:
     return "SHA256:" + base64.b64encode(digest).decode().rstrip("=")
 
 
+IDENTITY_CHANGED = (
+    "This device's SSH identity has changed since last time. That is "
+    "normal after a factory reset or reinstalling KOReader - but it also "
+    "looks the same as another machine answering on that address. Clear "
+    "the saved reader settings and connect again if you are expecting it."
+)
+
+
+class PinnedHostKey:
+    """
+    paramiko host-key policy that checks the pinned fingerprint *before* login.
+
+    paramiko consults the policy once the key exchange is done and before any
+    authentication, so refusing here means a machine impersonating the reader
+    never receives the password. Checking after connect() - as this used to -
+    noticed the impostor only once it already had it.
+
+    With nothing pinned yet the first key is trusted (as before) and recorded
+    in `seen`, for the caller to pin.
+    """
+
+    def __init__(self, known: str = ""):
+        self.known = known or ""
+        self.seen = ""
+
+    def missing_host_key(self, client: Any, hostname: str, key: Any) -> None:
+        self.seen = fingerprint(key)
+        if self.known and not _same_fingerprint(self.known, self.seen):
+            raise KOReaderError(IDENTITY_CHANGED)
+
+
+def _same_fingerprint(a: str, b: str) -> bool:
+    import hmac
+    return hmac.compare_digest(a.encode(), b.encode())
+
+
 class KOReader:
     """
     One KOReader device. Paths are relative to the books folder: '/Author/Book.epub'.
@@ -357,7 +406,8 @@ class KOReader:
             raise KOReaderError("No reader address set. Add its IP in Settings.")
 
         client = paramiko.SSHClient()
-        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        policy = PinnedHostKey(self.known_fingerprint)
+        client.set_missing_host_key_policy(policy)
         kwargs: dict[str, Any] = {
             "hostname": self.host, "port": self.port, "username": self.user,
             "timeout": TIMEOUT, "banner_timeout": TIMEOUT, "auth_timeout": TIMEOUT,
@@ -376,10 +426,15 @@ class KOReader:
             kwargs["look_for_keys"] = False
         try:
             client.connect(**kwargs)
+        except KOReaderError:
+            client.close()
+            raise
         except Exception as exc:
+            client.close()
             raise KOReaderError(self._why(exc)) from exc
 
-        self._check_fingerprint(client)
+        self.seen_fingerprint = policy.seen
+        self._check_fingerprint(client)        # belt and braces; see PinnedHostKey
         self._client = client
         return client
 
@@ -397,13 +452,10 @@ class KOReader:
         except Exception:                                     # pragma: no cover
             return
         self.seen_fingerprint = fingerprint(key)
-        if self.known_fingerprint and self.known_fingerprint != self.seen_fingerprint:
-            raise KOReaderError(
-                "This device's SSH identity has changed since last time. That is "
-                "normal after a factory reset or reinstalling KOReader - but it also "
-                "looks the same as another machine answering on that address. Clear "
-                "the saved reader settings and connect again if you are expecting it."
-            )
+        if self.known_fingerprint and not _same_fingerprint(self.known_fingerprint,
+                                                             self.seen_fingerprint):
+            client.close()
+            raise KOReaderError(IDENTITY_CHANGED)
 
     def _why(self, exc: Exception) -> str:
         """Turn a paramiko/socket failure into something worth reading."""
@@ -654,7 +706,7 @@ class KOReader:
         sftp = self.sftp()
         remote = self.root + "/" + path.lstrip("/")
         out_dir.mkdir(parents=True, exist_ok=True)
-        dest = out_dir / (path.rsplit("/", 1)[-1] or "book")
+        dest = out_dir / local_name(path)
         stem, suffix, n = dest.stem, dest.suffix, 2
         while dest.exists():                       # never replace a book we have
             dest = out_dir / f"{stem} ({n}){suffix}"

@@ -664,9 +664,25 @@ def print_results(results: Iterable[Result]) -> None:
 # download
 # --------------------------------------------------------------------------- #
 
+# names Windows reserves for devices: "CON.epub" cannot be created, and on older
+# systems opening it talks to the console instead of a file
+WINDOWS_RESERVED = frozenset(
+    ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"]
+    + [f"{dev}{n}" for dev in ("COM", "LPT") for n in "123456789\u00b9\u00b2\u00b3"])
+
+
 def sanitize(name: str, limit: int = 150) -> str:
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip(" .")
-    return (name[:limit].rstrip(" .") or "download")
+    name = name[:limit].rstrip(" .") or "download"
+    if name.split(".", 1)[0].rstrip(" ").upper() in WINDOWS_RESERVED:
+        name = "_" + name
+    return name
+
+
+def safe_ext(ext: str) -> str:
+    """A file extension fit for a filename: short, letters and digits only."""
+    ext = (ext or "").strip().lstrip(".").lower()
+    return ext if re.fullmatch(r"[a-z0-9]{1,8}", ext) else "bin"
 
 
 AUTHOR_SPLIT_RE = re.compile(r"\s*[;&]\s*|\s+and\s+", re.I)
@@ -707,6 +723,8 @@ def target_name(r: Result, headers: dict[str, str]) -> str:
     if not ext:
         offered = server_name(headers) or r.filename
         ext = offered.rsplit(".", 1)[-1].lower() if "." in offered else "bin"
+    # both sources are text off a web page or a server header
+    ext = safe_ext(ext)
 
     stem = " ".join(r.nice_name.split()) if r.nice_name else ""
     if not stem and r.ai_meta:

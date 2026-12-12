@@ -294,7 +294,7 @@
   .tgtext strong { font-size: 13.5px; font-weight: 600; color: var(--ink); }
   .tgtext em { font-size: 12px; color: var(--muted); font-style: normal; line-height: 1.45; }
   #aiFields { padding-left: 50px; }
-  #aiFields[aria-disabled="true"] { opacity: .45; pointer-events: none; }
+  #aiFields[aria-disabled="true"], #calFields[aria-disabled="true"] { opacity: .45; pointer-events: none; }
   @media (max-width: 560px) { #aiFields { padding-left: 0; } }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .withbtn { display: flex; gap: 8px; }
@@ -813,6 +813,7 @@
       <button class="settab" role="tab" data-tab="naming">✨ Names</button>
       <button class="settab" role="tab" data-tab="library">☁ Library</button>
       <button class="settab" role="tab" data-tab="koreader">📱 KOReader</button>
+      <button class="settab" role="tab" data-tab="calibre">📚 Calibre</button>
       <button class="settab" role="tab" data-tab="advanced">🛠 Advanced</button>
     </div>
     <section class="group" data-pane="account">
@@ -956,6 +957,52 @@
         <span class="hint" style="margin:0">Books are filed here exactly as they are in
           your library — author, then series.</span>
         <button class="ghost" id="korTest" type="button">Test connection</button>
+      </div>
+    </section>
+
+    <section class="group" data-pane="calibre">
+      <h3><span class="gi">📚</span> Calibre <span class="tag">optional</span></h3>
+      <p class="hint" style="margin-top:0">
+        Adds every book you download to your Calibre library, with its author,
+        title and series filled in and a tag to find it by. To put books on a
+        Kobo or any other e-reader, plug it in by USB and send them from Calibre.
+      </p>
+      <label class="toggle" for="calEnabled">
+        <input type="checkbox" id="calEnabled">
+        <span class="tg"></span>
+        <span class="tgtext">
+          <strong>Add downloaded books to Calibre</strong>
+          <em>Books already in Calibre are left as they are, never replaced.</em>
+        </span>
+      </label>
+      <div id="calFields">
+        <label for="calCmd">calibredb program</label>
+        <div class="withbtn">
+          <input id="calCmd" placeholder="C:\Program Files\Calibre2\calibredb.exe">
+          <button class="ghost" id="calFind" type="button">🔍 Find Calibre</button>
+        </div>
+        <label for="calLib">Calibre library folder</label>
+        <div class="withbtn">
+          <input id="calLib" placeholder="the folder that holds metadata.db">
+          <button class="ghost" id="calLibPick" type="button">📁 Browse…</button>
+        </div>
+        <label for="calAuto">Auto-add folder <span class="tag">for when Calibre is open</span></label>
+        <div class="withbtn">
+          <input id="calAuto" placeholder="optional">
+          <button class="ghost" id="calAutoPick" type="button">📁 Browse…</button>
+        </div>
+        <p class="hint">
+          Calibre will not share its library while its window is open. If you set
+          the same folder as in Calibre under <strong>Preferences → Adding books →
+          Automatic adding</strong>, books go there instead and Calibre picks them
+          up by itself. Leave it empty and close Calibre while downloading.
+        </p>
+        <label for="calTag">Tag</label>
+        <input id="calTag" placeholder="Shelfwright">
+      </div>
+      <div class="withbtn" style="margin-top:10px">
+        <span class="hint" style="margin:0" id="calWho"></span>
+        <button class="ghost" id="calSave" type="button">Check and save</button>
       </div>
     </section>
 
@@ -1498,6 +1545,8 @@ const esc = (s) => (s ?? "").replace(/[&<>"']/g, c => (
 const mb = (n) => (n / 1048576).toFixed(1) + " MB";
 
 let STATUS = {{ status | tojson }};
+// proves a request came from this page and not another site (local_guard.py)
+const TOKEN = {{ token | tojson }};
 let pollTimer = null;
 
 // ---------- status ----------
@@ -1563,6 +1612,12 @@ function renderStatus() {
   if (!$("korUser").value) $("korUser").value = STATUS.koreader_user || "root";
   if (!$("korRoot").value) $("korRoot").value = STATUS.koreader_root || "/mnt/us/books";
   if (!$("korKey").value) $("korKey").value = STATUS.koreader_key || "";
+  $("calEnabled").checked = !!STATUS.calibre_enabled;
+  $("calFields").setAttribute("aria-disabled", String(!STATUS.calibre_enabled));
+  if (!$("calCmd").value) $("calCmd").value = STATUS.calibre_cmd || "";
+  if (!$("calLib").value) $("calLib").value = STATUS.calibre_library || "";
+  if (!$("calAuto").value) $("calAuto").value = STATUS.calibre_auto_add || "";
+  if (!$("calTag").value) $("calTag").value = STATUS.calibre_tag ?? "Shelfwright";
   $("aiEnabled").checked = !!STATUS.ai_enabled;
   $("aiFields").setAttribute("aria-disabled", String(!STATUS.ai_enabled));
   $("connDot").className = "dot " +
@@ -1601,7 +1656,7 @@ function renderStatus() {
 async function api(path, body) {
   const res = await fetch(path, {
     method: body === undefined ? "GET" : "POST",
-    headers: {"Content-Type": "application/json"},
+    headers: {"Content-Type": "application/json", "X-Shelfwright-Token": TOKEN},
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({error: "bad response from server"}));
@@ -1693,6 +1748,60 @@ $("korTest").onclick = async () => {
   } catch (e) { modalMessage(e.message, "err"); }
   $("korTest").disabled = false;
   $("korTest").textContent = was;
+};
+
+// ---------- Calibre ----------
+async function calibreFind(quiet) {
+  const btn = $("calFind");
+  btn.disabled = true;
+  try {
+    const found = await api("/api/calibre/detect", {});
+    if (found.calibredb && !$("calCmd").value) $("calCmd").value = found.calibredb;
+    if (found.library && !$("calLib").value) $("calLib").value = found.library;
+    if (found.auto_add && !$("calAuto").value) $("calAuto").value = found.auto_add;
+    $("calWho").textContent = found.calibredb
+      ? "Found Calibre" + (found.version ? " " + found.version : "")
+      : "Calibre was not found \u2014 install it, or give the path to calibredb";
+    if (!quiet && !found.calibredb) modalMessage($("calWho").textContent, "err");
+  } catch (e) { if (!quiet) modalMessage(e.message, "err"); }
+  btn.disabled = false;
+}
+$("calFind").onclick = () => calibreFind(false);
+
+async function calibrePick(input) {
+  try {
+    const res = await api("/api/calibre/pick", {initial: input.value.trim()});
+    if (res.path) input.value = res.path;
+  } catch (e) { modalMessage(e.message, "err"); }
+}
+$("calLibPick").onclick = () => calibrePick($("calLib"));
+$("calAutoPick").onclick = () => calibrePick($("calAuto"));
+
+async function calibreSave() {
+  const btn = $("calSave");
+  btn.disabled = true;
+  try {
+    const data = await api("/api/calibre/settings", {
+      enabled: $("calEnabled").checked, calibredb: $("calCmd").value.trim(),
+      library: $("calLib").value.trim(), auto_add: $("calAuto").value.trim(),
+      tag: $("calTag").value.trim(),
+    });
+    applyStatus(data);
+    modalMessage("");
+    $("calWho").textContent = data.calibre_enabled
+      ? "Calibre " + (data.calibre_version || "") + " \u2014 books will be added" : "";
+    toast(data.calibre_enabled ? "Calibre is set up" : "Calibre is switched off");
+  } catch (e) {
+    modalMessage(e.message, "err");
+    $("calEnabled").checked = !!STATUS.calibre_enabled;
+  }
+  btn.disabled = false;
+}
+$("calSave").onclick = calibreSave;
+$("calEnabled").onchange = () => {
+  $("calFields").setAttribute("aria-disabled", String(!$("calEnabled").checked));
+  // switching on with nothing filled in yet: look for Calibre first
+  if ($("calEnabled").checked && !$("calCmd").value) calibreFind(true);
 };
 
 $("korForget").onclick = async () => {
@@ -3531,7 +3640,8 @@ function renderJobs(jobs) {
     const note = j.status === "error" ? j.error
                : j.status === "skipped" ? j.error + " - " + j.path
                : j.note ? j.note
-               : (j.path || "");
+               : [j.path || "", j.calibre ? "\u{1F4DA} " + j.calibre : ""]
+                   .filter(Boolean).join(" \u00b7 ");
     const canRetry = j.status === "error" || j.status === "skipped";
     return `<div class="card job ${j.status}">
       <div class="top">
