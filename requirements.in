@@ -1,0 +1,11 @@
+# What the app needs, loosely. The exact, hash-checked set that is actually
+# installed and bundled is requirements.txt, generated from this file:
+#
+#   pip-compile --generate-hashes --allow-unsafe requirements.in
+#
+# Edit this file, never requirements.txt by hand. See "Dependencies" in README.md.
+requests>=2.31
+beautifulsoup4>=4.12
+flask>=3.0
+paramiko>=3.4          # SSH/SFTP to a reader running KOReader
+pywebview>=5.0         # the app window; without it the UI opens in a browser

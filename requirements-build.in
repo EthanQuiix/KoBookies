@@ -1,0 +1,10 @@
+# Everything needed to test and build the .exe, on top of the app itself.
+# Generates requirements-build.txt:
+#
+#   pip-compile --generate-hashes --allow-unsafe requirements-build.in
+#
+-c requirements.txt     # the same versions the app itself is pinned to
+-r requirements.in
+pyinstaller
+playwright             # drives the Edge already on the machine; no browser download
+pytest

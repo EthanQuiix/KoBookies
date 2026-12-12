@@ -34,8 +34,9 @@ def main() -> int:
     try:
         import PyInstaller  # noqa: F401
     except ImportError:
-        print("PyInstaller is not installed. Installing it now...")
-        if subprocess.call([sys.executable, "-m", "pip", "install", "pyinstaller"]):
+        print("PyInstaller is not installed. Installing the pinned build tools now...")
+        if subprocess.call([sys.executable, "-m", "pip", "install", "--require-hashes",
+                            "-r", str(HERE / "requirements-build.txt")]):
             return 1
 
     # the app .exe rides along as data; installer.py unpacks it from payload/

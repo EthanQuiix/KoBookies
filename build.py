@@ -54,10 +54,13 @@ def main() -> int:
     try:
         import PyInstaller  # noqa: F401
     except ImportError:
-        print("PyInstaller is not installed. Installing it now...")
-        rc = subprocess.call([sys.executable, "-m", "pip", "install", "pyinstaller"])
+        # the pinned, hash-checked set - never whatever PyPI serves today, since
+        # everything installed here ends up inside the .exe
+        print("PyInstaller is not installed. Installing the pinned build tools now...")
+        rc = subprocess.call([sys.executable, "-m", "pip", "install", "--require-hashes",
+                              "-r", str(HERE / "requirements-build.txt")])
         if rc != 0:
-            print("Could not install PyInstaller.")
+            print("Could not install the build tools.")
             return rc
 
     # PyInstaller bundles what it can import. Building against an interpreter
@@ -70,7 +73,7 @@ def main() -> int:
               " missing from " + sys.executable)
         print("! The .exe would exit the moment it opened, with no window and")
         print("! no console to explain why.\n")
-        print("!   python -m pip install -r requirements.txt\n")
+        print("!   python -m pip install --require-hashes -r requirements-build.txt\n")
         return 1
 
     windowed = "--console" not in sys.argv

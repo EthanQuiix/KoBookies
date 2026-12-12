@@ -514,7 +514,8 @@ architecture, the decisions and the review are mine; a good deal of the typing w
 ## Building it yourself
 
 ```powershell
-python -m pip install -r requirements.txt pyinstaller playwright pytest
+python -m venv .venv; .venv\Scripts\activate
+python -m pip install --require-hashes -r requirements-build.txt
 
 python webapp.py                 # run from source
 python -m pytest tests           # the tests: no network, no Calibre, no reader needed
@@ -549,6 +550,34 @@ build failed, so the installer can never quietly hand out the previous `.exe`.
 The `.exe` is self-contained: Python, Flask, the HTML page and the window toolkit are all
 inside it. Nothing secret is baked in - `config.json` is read at runtime from the folder
 the program sits in.
+
+### Dependencies are pinned
+
+Every package that ends up in the `.exe` - and every package those depend on - is pinned
+to an exact version **and** to the SHA-256 of its files, so a build installs exactly
+what was tested, byte for byte. A new release published in the meantime, or a tampered
+or look-alike package, is refused by pip instead of quietly ending up inside the app.
+
+| File | What it is |
+| --- | --- |
+| `requirements.in` | what the app needs, loosely - **the one to edit** |
+| `requirements.txt` | generated: the app's exact versions and hashes |
+| `requirements-build.in` | what building and testing add (PyInstaller, Playwright, pytest) |
+| `requirements-build.txt` | generated: all of the above, exact and hashed - **install this** |
+
+`build.py` and `build_installer.py` only ever install from `requirements-build.txt`.
+The pins were made with Python 3.14 on Windows, which is what the release is built with.
+
+To update (check the result, run the tests, and rebuild):
+
+```powershell
+python -m pip install pip-tools pip-audit
+pip-compile --generate-hashes --allow-unsafe --upgrade requirements.in
+pip-compile --generate-hashes --allow-unsafe --upgrade requirements-build.in
+pip-audit --require-hashes --disable-pip -r requirements-build.txt   # known vulnerabilities
+```
+
+`--upgrade-package flask` instead of `--upgrade` moves just one package.
 
 ---
 
