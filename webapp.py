@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import itertools
 import json
+import logging
 import os
 import secrets
 import socket
@@ -66,6 +67,11 @@ _guard: dict[str, Any] = {
 }
 
 
+# One line per request (every cover looked at, every poll) is a record of what
+# was browsed and nothing anyone needs: only real errors get through.
+logging.getLogger("werkzeug").setLevel(logging.ERROR)
+
+
 @app.before_request
 def refuse_foreign_requests():
     why = local_guard.check_request(request.method, request.headers,
@@ -113,6 +119,7 @@ _state: dict[str, Any] = {
     "fast_enabled": True,   # spend fast credits when there are any
     "goodreads": None,      # {abandoned_shelf}
     "calibre": None,        # {enabled, calibredb, library, auto_add, tag}
+    "diag_log": False,      # keep app.log - off unless asked for, to report a bug
 }
 _dbx: dropbox_lib.Dropbox | None = None
 _kor: koreader_lib.KOReader | None = None
@@ -151,6 +158,10 @@ SLOW_PROFILE = core.APP_DIR / "browser-profile"
 GOODREADS_PROFILE = core.APP_DIR / "goodreads-profile"
 # which Goodreads book each of ours is, and what was last written for it
 GOODREADS_MAP = core.APP_DIR / "goodreads.json"
+LOG_PATH = core.APP_DIR / "app.log"
+# where print() and logging go in a windowed build: nowhere, unless the
+# diagnostic log has been switched on (see set_log_sink)
+_log: dict[str, Any] = {"on": False, "sink": None}
 
 
 def abs_out_dir(value: str) -> str:
@@ -209,6 +220,7 @@ def persist_config() -> None:
         cfg["goodreads"] = _state["goodreads"]
     if _state["calibre"] is not None:
         cfg["calibre"] = _state["calibre"]
+    cfg["diag_log"] = bool(_state["diag_log"])
     core.save_config(cfg)
 
 
@@ -310,6 +322,7 @@ def bootstrap_state(args: argparse.Namespace) -> None:
     _state["koreader"] = cfg.get("koreader") or cfg.get("kindle")
     _state["goodreads"] = cfg.get("goodreads")
     _state["calibre"] = cfg.get("calibre")
+    _state["diag_log"] = bool(cfg.get("diag_log"))
     # no config file yet means nobody has ever set this up - walk them through it
     _state["show_tutorial"] = not core.CONFIG_PATH.is_file() and not cfg.get("tutorial_seen")
     load_queue()
@@ -680,6 +693,10 @@ def status_payload() -> dict[str, Any]:
         # secrets saved encrypted by another Windows account or computer (a
         # config.json brought across): unusable here, so they must be re-entered
         "secrets_unreadable": sorted(secret_store.unreadable),
+        "diag_log": bool(_state["diag_log"]),
+        "log_kept": LOG_PATH.is_file(),
+        "log_path": str(LOG_PATH),
+        "frozen": bool(getattr(sys, "frozen", False)),
         "dropbox_connected": dbx() is not None,
         "dropbox_account": (_state["dropbox"] or {}).get("account", ""),
         "library_count": len(_library["books"]),
@@ -1813,6 +1830,72 @@ def api_dev():
     return jsonify(status_payload())
 
 
+@app.post("/api/privacy/log")
+def api_privacy_log():
+    """The diagnostic log: on to report a bug, off (and deleted) otherwise."""
+    on = bool((request.get_json(silent=True) or {}).get("on"))
+    _state["diag_log"] = on
+    persist_config()
+    set_log_sink(on)
+    if not on:
+        LOG_PATH.unlink(missing_ok=True)
+    return jsonify(status_payload())
+
+
+def _remove(path: Path) -> bool:
+    """Delete a file or folder; False if something (usually Edge) still holds it."""
+    import shutil
+    try:
+        if path.is_dir():
+            shutil.rmtree(path)
+        else:
+            path.unlink(missing_ok=True)
+    except OSError:
+        return False
+    return not path.exists()
+
+
+@app.post("/api/privacy/wipe")
+def api_privacy_wipe():
+    """
+    Erase every trace of use the app keeps, and nothing the user chose to keep.
+
+    Goes: the download queue and its history, the search and Goodreads matches,
+    both browser profiles (the history of pages visited and the Goodreads
+    sign-in), and the diagnostic log. Stays: settings and keys, the books
+    themselves, and whatever is in Dropbox, Calibre or on the reader.
+    """
+    global _queue_note
+    busy = busy_work() or ("a Goodreads sync" if _gr_sync["running"] else "")
+    if busy or _queue_running:
+        return jsonify({"error": f"Wait for {busy or 'the queue'} to finish first."}), 409
+    # the browser profiles must not be in use: hold the one-browser-at-a-time
+    # turn while they go, so nothing can open them half-deleted
+    if not _slow_turn.acquire(blocking=False):
+        return jsonify({"error": "The browser is busy - try again in a moment."}), 409
+    try:
+        with _lock:
+            _queue.clear()
+            _jobs.clear()
+            _results.clear()
+            _cover_walled.clear()
+            _search.update(key="", results=[], enriched=set())
+            _queue_note = ""
+        left = [path.name for path in (QUEUE_PATH, GOODREADS_MAP, SLOW_PROFILE,
+                                       GOODREADS_PROFILE)
+                if not _remove(path)]
+        if _log["on"] and keeps_files():
+            # Windows will not delete a file that is open: close it (which
+            # deletes it), then start an empty one, since it is still wanted
+            set_log_sink(False)
+            set_log_sink(True)
+        elif not _remove(LOG_PATH):
+            left.append(LOG_PATH.name)
+    finally:
+        _slow_turn.release()
+    return jsonify({**status_payload(), **queue_payload_full(), "left": left})
+
+
 @app.errorhandler(Exception)
 def api_error(exc: Exception):
     """
@@ -2671,7 +2754,7 @@ def has_console() -> bool:
     return True
 
 
-def setup_console() -> None:
+def setup_console(diag: bool = False) -> None:
     """
     Give the app somewhere to print, whatever it was launched from.
 
@@ -2697,18 +2780,50 @@ def setup_console() -> None:
             sys.stderr = secret_store.RedactingStream(sys.stderr)
         return
 
-    path = core.APP_DIR / "app.log"
+    set_log_sink(diag)
+
+
+def keeps_files() -> bool:
+    """Would output end up in a file? Only a windowed build has no terminal."""
+    return bool(getattr(sys, "frozen", False)) and not has_console()
+
+
+def set_log_sink(diag: bool) -> None:
+    """
+    Point a windowed build's output at app.log, or at nothing.
+
+    No log by default: what the app does is nobody's record to keep. app.log
+    exists only while the diagnostic log is switched on - to report a bug - and
+    switching it off deletes it. Secrets are blanked either way (secret_store).
+    A terminal is left alone: it is watched, not kept.
+    """
+    _log["on"] = bool(diag)
+    if not keeps_files():
+        return
+    old = _log["sink"]
     try:
-        # start fresh once the log gets unwieldy - nobody reads the first
-        # megabyte, and this is the only thing that ever trims it
-        mode = "w" if path.is_file() and path.stat().st_size > 1_000_000 else "a"
-        log = open(path, mode, encoding="utf-8", errors="replace", buffering=1)
+        if diag:
+            # start fresh once the log gets unwieldy - nobody reads the first
+            # megabyte, and this is the only thing that ever trims it
+            mode = "w" if LOG_PATH.is_file() and LOG_PATH.stat().st_size > 1_000_000 else "a"
+            sink = open(LOG_PATH, mode, encoding="utf-8", errors="replace", buffering=1)
+        else:
+            sink = open(os.devnull, "w", encoding="utf-8")
     except OSError:
         return
-    # both, unconditionally - whatever they point at now is the sink that
+    # both, unconditionally - whatever they pointed at before was the sink that
     # swallowed everything, so there is nothing worth keeping
-    sys.stdout = sys.stderr = secret_store.RedactingStream(log)
-    print(f"\n=== started {time.strftime('%Y-%m-%d %H:%M:%S')} ===")
+    sys.stdout = sys.stderr = secret_store.RedactingStream(sink)
+    _log["sink"] = sink
+    if old is not None:
+        try:
+            old.close()
+        except OSError:
+            pass
+    if diag:
+        print(f"\n=== diagnostic log, started {time.strftime('%Y-%m-%d %H:%M:%S')} ===")
+    else:
+        LOG_PATH.unlink(missing_ok=True)       # a log from before is not kept either
 
 
 def busy_work() -> str:
@@ -2768,7 +2883,8 @@ def main() -> int:
         os.write(1, answer.encode("utf-8", "replace"))
         return 0
 
-    setup_console()
+    # read before anything prints, so a windowed build knows whether to log
+    setup_console(diag=bool(core.load_config().get("diag_log")))
     bootstrap_state(args)
 
     port = free_port(args.host, args.port)
@@ -2835,12 +2951,15 @@ if __name__ == "__main__":
         import traceback
         traceback.print_exc()
         if getattr(sys, "frozen", False):
-            where = core.APP_DIR / "app.log"
             if sys.stdin is not None and sys.stdin.isatty():
                 input("\nSomething went wrong. Press Enter to close...")
             else:
-                # windowed build: no console to read, so put it on screen and
-                # point at the log, which setup_console() has been filling
-                desktop_lib.alert("Shelfwright",
-                                  f"Something went wrong:\n\n{exc}\n\nDetails: {where}")
+                # windowed build: no console to read, so put it on screen - and
+                # point at the log only if there is one, since by default there
+                # is not (see set_log_sink)
+                more = (f"Details: {LOG_PATH}" if _log["on"] else
+                        "For details, turn on the diagnostic log in Settings → "
+                        "Privacy, then do the same thing again.")
+                desktop_lib.alert("Shelfwright", f"Something went wrong:\n\n"
+                                  f"{secret_store.redact(exc)}\n\n{more}")
         raise

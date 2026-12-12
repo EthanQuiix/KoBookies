@@ -352,9 +352,10 @@ window at all.
 <img src="docs/screenshots/settings.png" alt="The settings panel" width="720">
 </div>
 
-Seven tabs: **Account** (domain and secret key), **Downloads** (where files go), **Names**
+Eight tabs: **Account** (domain and secret key), **Downloads** (where files go), **Names**
 (the AI tidying), **Library** (Dropbox), **KOReader** (your device), **Calibre** (adding
-downloads to your Calibre library), and **Advanced** (developer mode).
+downloads to your Calibre library), **Privacy** (what is kept and sent, the diagnostic
+log, and erasing your traces), and **Advanced** (developer mode).
 
 Some things save the moment you change them - the fast-downloads switch, developer mode,
 the **Save to** destination, and the download folder, which is why that box is read-only
@@ -591,10 +592,26 @@ Everything is kept in the app's own folder, beside the `.exe`:
 | `queue.json` | what is waiting to download |
 | `goodreads.json` | which Goodreads book each of yours is |
 | `browser-profile/`, `goodreads-profile/` | the browsers' saved sessions |
-| `app.log` | what happened, for when something goes wrong |
+| `app.log` | **only** while the diagnostic log is switched on |
 
-`app.log` only appears in the packaged app, which has no console to print to. Run from
-source and it prints to your terminal instead.
+### No logs
+
+**Nothing reaches the makers of this app**: there is no server of ours, no analytics, no
+crash reporting and no update check. And by default the app keeps no log on your
+computer either - no record of what you searched, looked at or downloaded.
+
+- **`app.log` is off by default.** *Settings → Privacy → Keep a diagnostic log* turns it
+  on, to report a bug; keys and passwords are blanked in it, and switching it off deletes
+  it. A log left by an older version is deleted at the next start.
+- **No request log.** The local server does not record the requests the page makes
+  (which covers you looked at, every poll) - only real errors, and only into a log you
+  switched on.
+- **The app window keeps no cache, cookies or history** on disk (private mode).
+- **Settings → Privacy → Erase my traces** deletes the download queue and list, the
+  Goodreads matches, both browser profiles - the history of pages visited for free
+  downloads, and the Goodreads sign-in - and the log. Your settings and your books stay.
+
+Run from source and output goes to your terminal; nothing is written to disk.
 
 Everything stays on your computer. The only things sent anywhere are your searches and
 downloads (to Anna's Archive), your books (to Dropbox and your reader, if you set those
@@ -630,9 +647,11 @@ turn on name tidying).
 This is a hobby project maintained by one person in their spare time. Nothing here is
 promised, and there is no support commitment.
 
-**Bug reports are welcome**, and the useful ones say which version you are on, what you
-were doing, and what the relevant lines of `app.log` say - read them first and take out
-anything personal, because that file records what you searched for. Expect the commonest
+**Bug reports are welcome**, and the useful ones say which version you are on and what you
+were doing. If you can, switch on *Settings → Privacy → Keep a diagnostic log*, do the
+same thing again, and include the relevant lines of `app.log` - read them first and take
+out anything personal (keys and passwords are already blanked). Switch it off afterwards:
+that deletes it. Expect the commonest
 report by far to be *"search suddenly returns nothing"*: the archive restyles its pages
 from time to time and the parser needs a nudge when it does.
 

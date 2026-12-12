@@ -91,7 +91,9 @@ def run(url: str, on_closing: Callable[[], bool] | None = None,
     if on_closing is not None:
         _window.events.closing += on_closing
     try:
-        webview.start(debug=debug)
+        # private mode: the window keeps no cache, cookies or history on disk.
+        # It is pywebview's default today; stated so an upgrade cannot change it
+        webview.start(debug=debug, private_mode=True)
     finally:
         _window = None
 

@@ -814,6 +814,7 @@
       <button class="settab" role="tab" data-tab="library">☁ Library</button>
       <button class="settab" role="tab" data-tab="koreader">📱 KOReader</button>
       <button class="settab" role="tab" data-tab="calibre">📚 Calibre</button>
+      <button class="settab" role="tab" data-tab="privacy">🔒 Privacy</button>
       <button class="settab" role="tab" data-tab="advanced">🛠 Advanced</button>
     </div>
     <section class="group" data-pane="account">
@@ -1003,6 +1004,44 @@
       <div class="withbtn" style="margin-top:10px">
         <span class="hint" style="margin:0" id="calWho"></span>
         <button class="ghost" id="calSave" type="button">Check and save</button>
+      </div>
+    </section>
+
+    <section class="group" data-pane="privacy">
+      <h3><span class="gi">🔒</span> Privacy</h3>
+      <p class="hint" style="margin-top:0">
+        <strong>Nothing goes to the makers of this app.</strong> There is no server
+        of ours, no analytics and no update check. Everything below stays on this
+        computer, except what goes to the services you set up yourself.
+      </p>
+      <ul class="tight hint">
+        <li><strong>Searches and downloads</strong> go to Anna's Archive;
+            <strong>books</strong> to Dropbox, Calibre or your reader if you set
+            them up; <strong>reading progress</strong> to Goodreads only when you
+            press 📖; <strong>book titles</strong> to Google only with AI names on.</li>
+        <li><strong>Kept here:</strong> your settings (keys and passwords
+            encrypted), the download queue, which Goodreads book each of yours is,
+            and the browser sessions used for free downloads and Goodreads.</li>
+        <li><strong>Not kept:</strong> no log, no search history. The app window
+            itself keeps no cache or history.</li>
+      </ul>
+
+      <label class="toggle" for="diagLog" style="margin-top:14px">
+        <input type="checkbox" id="diagLog">
+        <span class="tg"></span>
+        <span class="tgtext">
+          <strong>Keep a diagnostic log</strong>
+          <em>Only to report a bug. Writes app.log beside the app, with every key
+              and password blanked out. Switching it off deletes it.</em>
+        </span>
+      </label>
+      <p class="hint" id="diagWhere"></p>
+
+      <div class="withbtn" style="margin-top:12px">
+        <span class="hint" style="margin:0">Removes the queue and download list,
+          Goodreads matches, both browser sessions (you will sign in to Goodreads
+          again) and the log. Keeps your settings and your books.</span>
+        <button class="ghost danger" id="wipeBtn" type="button">🧹 Erase my traces</button>
       </div>
     </section>
 
@@ -1612,6 +1651,11 @@ function renderStatus() {
   if (!$("korUser").value) $("korUser").value = STATUS.koreader_user || "root";
   if (!$("korRoot").value) $("korRoot").value = STATUS.koreader_root || "/mnt/us/books";
   if (!$("korKey").value) $("korKey").value = STATUS.koreader_key || "";
+  $("diagLog").checked = !!STATUS.diag_log;
+  $("diagWhere").textContent = !STATUS.frozen
+    ? "Running from source: output goes to your terminal and nothing is written."
+    : STATUS.diag_log ? "Writing to " + STATUS.log_path
+    : (STATUS.log_kept ? "An old log is still there - it goes with Erase my traces." : "");
   $("calEnabled").checked = !!STATUS.calibre_enabled;
   $("calFields").setAttribute("aria-disabled", String(!STATUS.calibre_enabled));
   if (!$("calCmd").value) $("calCmd").value = STATUS.calibre_cmd || "";
@@ -1768,6 +1812,35 @@ $("korTest").onclick = async () => {
   } catch (e) { modalMessage(e.message, "err"); }
   $("korTest").disabled = false;
   $("korTest").textContent = was;
+};
+
+// ---------- privacy ----------
+$("diagLog").onchange = async () => {
+  try {
+    applyStatus(await api("/api/privacy/log", {on: $("diagLog").checked}));
+    toast($("diagLog").checked ? "Diagnostic log on" : "Diagnostic log off and deleted");
+  } catch (e) {
+    $("diagLog").checked = !!STATUS.diag_log;
+    modalMessage(e.message, "err");
+  }
+};
+
+$("wipeBtn").onclick = async () => {
+  if (!confirm("Erase your traces?\n\nThe download queue and list, Goodreads " +
+               "matches, both browser sessions and the log are deleted. Your " +
+               "settings and your books are kept.\n\nThis cannot be undone.")) return;
+  const btn = $("wipeBtn");
+  btn.disabled = true;
+  try {
+    const res = await api("/api/privacy/wipe", {});
+    applyStatus(res);
+    poll(true);                    // the queue and download list redraw empty
+    modalMessage("");
+    toast(res.left && res.left.length
+      ? "Erased, except " + res.left.join(", ") + " (still in use - try again)"
+      : "Your traces are erased");
+  } catch (e) { modalMessage(e.message, "err"); }
+  btn.disabled = false;
 };
 
 // ---------- Calibre ----------
