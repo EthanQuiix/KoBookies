@@ -40,7 +40,7 @@ def test_sends_into_author_and_series_folders(kobo, book):
     status, where = kobo_lib.send(book, kobo, ["Brandon Sanderson", "Mistborn"])
     assert status == "sent"
     dest = Path(kobo.root) / where
-    assert dest.parts[-4:] == ("Shelfwright", "Brandon Sanderson", "Mistborn", book.name)
+    assert dest.parts[-4:] == ("KoBookies", "Brandon Sanderson", "Mistborn", book.name)
     assert dest.read_text() == "epub"
     assert not list(Path(kobo.root).rglob("*.part"))
 
@@ -140,7 +140,7 @@ def test_send_route_and_auto_send(kobo, book, monkeypatch, tmp_path):
     try:
         reply = webapp.app.test_client().post(
             "/api/kobo/send", json={"id": "kj"},
-            headers={"Host": "127.0.0.1:8765", "X-Shelfwright-Token": webapp._guard["token"]})
+            headers={"Host": "127.0.0.1:8765", "X-KoBookies-Token": webapp._guard["token"]})
         assert reply.status_code == 200
         assert reply.get_json()["job"]["kobo"] in ("already on the Kobo",
                                                    "sent to the Kobo - eject it to see the book")
@@ -161,7 +161,7 @@ def test_no_kobo_plugged_in_does_not_fail_the_download(book, monkeypatch):
 def test_folder_setting_refuses_escapes(monkeypatch, tmp_path):
     webapp = pytest.importorskip("webapp")
     monkeypatch.setattr(webapp.core, "CONFIG_PATH", tmp_path / "config.json")
-    headers = {"Host": "127.0.0.1:8765", "X-Shelfwright-Token": webapp._guard["token"]}
+    headers = {"Host": "127.0.0.1:8765", "X-KoBookies-Token": webapp._guard["token"]}
     client = webapp.app.test_client()
     for bad in ("../x", ".kobo", "a/../../b"):
         assert client.post("/api/kobo/settings", json={"folder": bad},

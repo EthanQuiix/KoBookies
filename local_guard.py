@@ -28,7 +28,7 @@ import socket
 from collections.abc import Mapping
 from urllib.parse import urlsplit
 
-TOKEN_HEADER = "X-Shelfwright-Token"
+TOKEN_HEADER = "X-KoBookies-Token"
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 LOOPBACK_NAMES = ("127.0.0.1", "localhost", "[::1]")
 

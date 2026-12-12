@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-A small installer for Shelfwright.
+A small installer for KoBookies.
 
 Puts the app in a folder of your choosing, optionally drops a shortcut on the
 Desktop, and optionally starts it when it is done. Built by build_installer.py,
-which packs the already-built Shelfwright.exe inside this one.
+which packs the already-built KoBookies.exe inside this one.
 
 Why a folder rather than a bare .exe on the Desktop: the app keeps its settings
 in config.json beside itself, along with the download queue and its log. In a
@@ -27,9 +27,9 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-APP_NAME = "Shelfwright"
-EXE_NAME = "Shelfwright.exe"
-FOLDER_NAME = "Shelfwright"
+APP_NAME = "KoBookies"
+EXE_NAME = "KoBookies.exe"
+FOLDER_NAME = "KoBookies"
 
 
 def inside_a_folder_of_its_own(picked: str) -> Path:
@@ -63,9 +63,21 @@ def payload() -> Path:
     return here / EXE_NAME
 
 
+
+def powershell() -> str:
+    """
+    PowerShell by its full path. A bare "powershell" is looked up in the
+    program's own folder before System32, so a file planted beside the app
+    could stand in for it; the full path cannot be stood in for that way.
+    """
+    import os
+    full = (Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
+            / "WindowsPowerShell" / "v1.0" / "powershell.exe")
+    return str(full) if full.is_file() else "powershell"
+
 def default_dir() -> Path:
     base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
-    return Path(base) / "Programs" / "Shelfwright"
+    return Path(base) / "Programs" / "KoBookies"
 
 
 def desktop_dir() -> Path:
@@ -106,7 +118,7 @@ def make_shortcut(target: Path, where: Path, name: str) -> str:
          str(target.parent).replace("'", "''"))
     try:
         done = subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+            [powershell(), "-NoProfile", "-NonInteractive", "-Command", script],
             capture_output=True, text=True, timeout=60,
             creationflags=0x08000000)          # no console flash
     except (OSError, subprocess.SubprocessError) as exc:

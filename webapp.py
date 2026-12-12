@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Local interface for Shelfwright.
+Local interface for KoBookies.
 
     python webapp.py              native app window
     python webapp.py --browser    the same UI in your web browser
@@ -750,7 +750,7 @@ def kobo_send(path: Path, result: core.Result | None) -> str:
             raise kobo_lib.KoboError("KEPUB is on but kepubify was not found - "
                                      "set it in Settings, or turn KEPUB off.")
     folders = core.library_path(result)[0] if result is not None else []
-    status, where = kobo_lib.send(path, kobos[0], folders, conf["folder"], kepubify)
+    status, _where = kobo_lib.send(path, kobos[0], folders, conf["folder"], kepubify)
     return ("already on the Kobo" if status == "already there"
             else "sent to the Kobo - eject it to see the book")
 
@@ -2543,7 +2543,7 @@ def _run_queue() -> None:
 DEV_NOTE = """\
 PLACEHOLDER - not a real book.
 
-Written by Shelfwright with developer mode switched on. Nothing
+Written by KoBookies with developer mode switched on. Nothing
 was fetched from the archive and no fast-download credit was spent.
 
 title:  {title}
@@ -3093,7 +3093,7 @@ def main() -> int:
     _guard["hosts"] = local_guard.allowed_hosts(args.host, port)
 
     url = f"http://{'127.0.0.1' if args.host == '0.0.0.0' else args.host}:{port}"
-    print(f"Shelfwright  ->  {url}")
+    print(f"KoBookies  ->  {url}")
     print(f"  domain: {_state['domain']}   key: {'set' if _state['key'] else 'NOT SET'}")
     print(f"  saving to: {Path(_state['out_dir']).resolve()}")
     if args.host != "127.0.0.1":
@@ -3160,6 +3160,6 @@ if __name__ == "__main__":
                 more = (f"Details: {LOG_PATH}" if _log["on"] else
                         "For details, turn on the diagnostic log in Settings → "
                         "Privacy, then do the same thing again.")
-                desktop_lib.alert("Shelfwright", f"Something went wrong:\n\n"
+                desktop_lib.alert("KoBookies", f"Something went wrong:\n\n"
                                   f"{secret_store.redact(exc)}\n\n{more}")
         raise

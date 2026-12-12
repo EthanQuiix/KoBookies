@@ -43,7 +43,7 @@ def test_rebinding_host_cannot_read_status(client):
 def test_state_changes_need_the_token(client, route):
     reply = client.post(route, headers=OWN, data="x", content_type="text/plain")
     assert reply.status_code == 403
-    reply = client.post(route, headers={**OWN, "X-Shelfwright-Token": "wrong"}, json={})
+    reply = client.post(route, headers={**OWN, "X-KoBookies-Token": "wrong"}, json={})
     assert reply.status_code == 403
 
 

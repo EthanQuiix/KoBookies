@@ -1,16 +1,16 @@
 <div align="center">
 
-# 📚 Shelfwright
+<img src="assets/kobookies.svg" alt="" width="72">
 
-**A desk for your ebook shelf.**
+# KoBookies
+
+**Find a book, name it properly, and get it onto your reader - Kobo included.**
 
 Search Anna's Archive, download what you pick, give the files sensible names, file them
-into author and series folders, keep a copy in Dropbox, send them to any device running
-KOReader, and push what you have read back to Goodreads.
+into author and series folders, and send them where you read: a Kobo over USB or WiFi,
+Calibre, KOReader, or Dropbox - then push what you have read back to Goodreads.
 
-<img src="docs/screenshots/search.png" alt="Shelfwright search results" width="880">
-
-<sub>Windows · MIT licensed · runs entirely on your own computer</sub>
+<sub>Windows · MIT licensed · runs entirely on your own computer · no logs</sub>
 
 </div>
 
@@ -20,10 +20,36 @@ It runs in a window of its own. Nothing runs on anyone else's server: the app is
 web page served to itself on `127.0.0.1:8765`, and your keys stay in a `config.json` file
 beside the program.
 
-Shelfwright hosts no books and ships with no content. It automates the same steps you
+KoBookies hosts no books and ships with no content. It automates the same steps you
 would otherwise do by hand in a browser, using your own accounts.
 
-**Contents** - [Please buy the books](#please-buy-the-books) · [Installing](#installing) ·
+## About this fork
+
+KoBookies is a fork of [Shelfwright](https://github.com/Shelfwright/shelfwright), by the
+Shelfwright contributors, released under the MIT licence - thank you to them for the
+original app, its careful design and its documentation. KoBookies builds on it with
+significant changes, chiefly around security, privacy and getting books onto a Kobo:
+
+- **Security** - the local server only answers its own page: requests are checked for
+  the app's own address, cross-site requests are refused and every change needs a
+  per-launch token, which closes cross-site request forgery and DNS rebinding. The
+  reader's SSH identity is checked *before* the password is sent, the cover proxy can
+  no longer be pointed at your own network, and file names from the web are defused.
+- **Secrets encrypted** - keys and passwords are stored encrypted with Windows DPAPI, and
+  blanked everywhere they could be shown or logged.
+- **No logs** - nothing is logged by default; an optional diagnostic log, and
+  **Erase my traces** for everything the app keeps.
+- **Pinned dependencies** - every package at an exact version and hash, audited for
+  known vulnerabilities, so a build installs exactly what was tested.
+- **Kobo** - send books over **USB** (optionally as KEPUB) or over **WiFi** to the Kobo's
+  own web browser, with no cable and no account.
+- **Calibre** - every download can be added to your Calibre library, with series.
+- **Tests** - an automated test suite covering all of the above.
+
+KoBookies is not affiliated with or endorsed by the Shelfwright project. Bugs in this
+fork are ours - please report them here, not upstream.
+
+**Contents** - [About this fork](#about-this-fork) · [Please buy the books](#please-buy-the-books) · [Installing](#installing) ·
 [How it works](#how-it-works) · [Under the hood](#under-the-hood) ·
 [Supporting this](#supporting-this) · [Disclaimer](#disclaimer) ·
 [Building it yourself](#building-it-yourself) · [Your data](#your-data) ·
@@ -33,7 +59,7 @@ would otherwise do by hand in a browser, using your own accounts.
 
 ## Please buy the books
 
-Shelfwright makes it trivially easy to acquire more books than you will ever read. That is
+KoBookies makes it trivially easy to acquire more books than you will ever read. That is
 the one thing wrong with it.
 
 Someone spent a year of their life - sometimes five - on the file you just got in four
@@ -66,12 +92,12 @@ hand to someone is worth having.
 Nothing else. No Python, no runtime, no account.
 
 **[⬇ Download the latest installer](../../releases/latest)** - grab
-`ShelfwrightSetup.exe` from the newest release and run it.
+`KoBookiesSetup.exe` from the newest release and run it.
 
 Windows will warn you that it is from an unknown publisher, because it is not code-signed
 (a certificate costs a few hundred a year). Click **More info → Run anyway**.
 
-The installer asks where to put the app - `%LOCALAPPDATA%\Programs\Shelfwright` unless
+The installer asks where to put the app - `%LOCALAPPDATA%\Programs\KoBookies` unless
 you change it - and offers two tick boxes, both on by default: a Desktop shortcut, and
 starting the app when it finishes. There is also a **Bring settings…** box: point it at a
 `config.json` from another machine and you arrive with everything already set up -
@@ -86,10 +112,6 @@ Everything else lives in that one folder: the program, your settings, your queue
 log, and unless you choose otherwise your downloads. Copy the folder to another computer
 and everything comes with it.
 
-<div align="center">
-<img src="docs/screenshots/walkthrough.png" alt="The first-run walkthrough, on the step about filters" width="560">
-</div>
-
 First time you run it, a nine-step walkthrough explains the basics, then Settings opens
 so you can fill in what you want to use. **You do not need an account** - without one,
 books come down the free route instead.
@@ -100,10 +122,6 @@ books come down the free route instead.
 
 ### Searching
 
-<div align="center">
-<img src="docs/screenshots/start.png" alt="The start screen" width="880">
-</div>
-
 Type a title, an author, or an ISBN. Filter by type and language, pick a sort order, and
 choose how many results to show at a time. **Save to** decides where the download lands -
 this computer, your cloud library, or both.
@@ -112,10 +130,6 @@ The header pill tells you where you stand at a glance: the domain in use, whethe
 signed in, and whether the next download will be fast or slow.
 
 #### Filters take more than one answer
-
-<div align="center">
-<img src="docs/screenshots/filters.png" alt="The language filter open, with three languages ticked" width="700">
-</div>
 
 **Type** and **Language** are both tick lists, not single choices. Ask for EPUB *or* PDF,
 English *or* Italian, and you get everything that matches any of them - which is how you
@@ -131,10 +145,6 @@ Everything picked here applies to the **List of titles** tab too.
 
 #### Results come in pages
 
-<div align="center">
-<img src="docs/screenshots/pagination.png" alt="The page buttons under the last result" width="760">
-</div>
-
 A search brings back everything the archive will give for it - fifty hits for a common
 title, rather than the first five - and shows them a page at a time. **Results per page**
 sets how big a page is; the numbered buttons under the last card turn to the next one, and
@@ -145,7 +155,7 @@ screen, so paging back and forth is instant and costs the site nothing. Pressing
 **Search** again is what asks it afresh. When there are pages, **⬇ Download all** becomes
 **⬇ Download this page**, so it queues what you can see rather than fifty books at once.
 
-**Why a search is sometimes instant and sometimes takes half a minute.** Shelfwright
+**Why a search is sometimes instant and sometimes takes half a minute.** KoBookies
 always tries an ordinary request first. When the site's anti-bot protection turns that
 away - a 403 or a 503, demanding the visitor prove they are a real browser by running some
 JavaScript - the same page is fetched through a real browser instead, which takes twenty
@@ -156,10 +166,6 @@ membership makes it far less likely you are challenged, but a signed-in search c
 end up on the slow road, and a keyless one can sail straight through.
 
 ### Reading a result
-
-<div align="center">
-<img src="docs/screenshots/result-card.png" alt="Anatomy of a result card" width="820">
-</div>
 
 Every card carries the cover, the format, the size, the language, the year, and how many
 people have downloaded that particular copy. **That last number is usually the best guide
@@ -173,16 +179,12 @@ is the record's md5; click it to copy.
 
 ### Downloading
 
-<div align="center">
-<img src="docs/screenshots/queue.png" alt="The queue and downloads panel" width="420">
-</div>
-
 **Download** fetches one book. **＋ Add to queue** collects them, and **⬇ Download all**
 queues everything on screen and starts - skipping anything already on disk. The queue
 holds 15 books at a time and survives closing the app; books can be removed from it or
 cleared, but not reordered.
 
-There are two ways a book can arrive, and Shelfwright picks for you.
+There are two ways a book can arrive, and KoBookies picks for you.
 
 **Fast downloads.** If you have an Anna's Archive membership, your key buys a number of
 fast downloads. These come straight down over an ordinary connection: quick, no fuss. The
@@ -190,7 +192,7 @@ header shows how many you have left, read live off your account page rather than
 - the site reports downloads *used* over a rolling window, so the figure shown is that
 subtraction.
 
-**Slow downloads.** With no key, or once the allowance is spent, Shelfwright uses the free
+**Slow downloads.** With no key, or once the allowance is spent, KoBookies uses the free
 mirrors instead - the same ones you would use by hand: open the book's page, click through
 to a partner server, wait out its countdown, then download.
 
@@ -199,10 +201,6 @@ anything; it carries on the slow way and says so. Slow downloads take a few minu
 book because of the countdown, and occasionally the mirror asks for a captcha.
 
 ### A list of titles
-
-<div align="center">
-<img src="docs/screenshots/list-mode.png" alt="Searching a list of titles" width="880">
-</div>
 
 The **List of titles** tab takes one title per line and looks each one up, keeping **the
 most-downloaded match** for each. Results appear as they arrive rather than all at the
@@ -228,21 +226,17 @@ and files do not stay put.
 
 #### Tidy names (optional)
 
-Book files often arrive named `Lord of chaos 6.epub`. Shelfwright can ask Google's free
+Book files often arrive named `Lord of chaos 6.epub`. KoBookies can ask Google's free
 Gemini service to work out the real title, series and number, so that becomes
 `Robert Jordan - The Wheel of Time 06 - Lord of Chaos.epub`.
 
 It needs a free Google API key (**Settings → Names**). Only text about the book is sent -
 title, author, publisher, the original filename and the record's id - never your keys and
 never the file itself. The free tier is counted per model, so when one runs out
-Shelfwright moves to the next rather than giving up. If it fails or you leave it off,
+KoBookies moves to the next rather than giving up. If it fails or you leave it off,
 files keep their ordinary `Author - Title` names.
 
 ### Cloud library (Dropbox)
-
-<div align="center">
-<img src="docs/screenshots/library.png" alt="The Library tab" width="880">
-</div>
 
 Connect Dropbox in Settings and the **Library** tab becomes a folder browser over your
 collection, with download and delete on every book, and folder deletion that tells you
@@ -250,7 +244,7 @@ how many books go with it. Books saved here are reachable from any computer.
 
 Connecting takes one step you do on Dropbox's own site: create an app at
 [dropbox.com/developers/apps](https://www.dropbox.com/developers/apps), choose **Scoped
-access → App folder**, and paste its App key into Settings. Shelfwright then hands you a
+access → App folder**, and paste its App key into Settings. KoBookies then hands you a
 link to approve and a code to paste back - no password, and no local server listening for
 a redirect.
 
@@ -260,26 +254,18 @@ see nothing else in your account. Uploads never overwrite.
 ### KOReader
 
 If you read with KOReader - on a Kindle, a Kobo, a PocketBook, anything it runs on -
-Shelfwright can talk to your device over your WiFi - no cable. In KOReader open **Network → SSH server** and start it; it shows the
+KoBookies can talk to your device over your WiFi - no cable. In KOReader open **Network → SSH server** and start it; it shows the
 address and port to put in Settings.
 
 The **Books folder** setting defaults to `/mnt/us/books`, which is where a Kindle keeps
 them. On a Kobo, internal storage is `/mnt/onboard`, so use that, or a folder inside it.
 Reading the stock Kobo software instead of KOReader? See [Calibre](#calibre-and-a-kobo).
 
-<div align="center">
-<img src="docs/screenshots/koreader.png" alt="The KOReader tab, inside an author folder" width="880">
-</div>
-
 The **KOReader** tab then browses your device like the library. It shows each book's
 reading status - finished, in progress with a percentage, on hold, or not started - read
 from KOReader's own sidecar files. Each folder carries a running tally beside it
-(`✓ 8 ◐ 0 ○ 0` above): finished, in progress, and not yet started, with on-hold books
+(for example `✓ 8 ◐ 0 ○ 0`): finished, in progress, and not yet started, with on-hold books
 counted among the last.
-
-<div align="center">
-<img src="docs/screenshots/compare.png" alt="Comparing your reader with the library" width="640">
-</div>
 
 **Compare with library** shows what is on one side and not the other, and copies in either
 direction in one go. **Nothing is ever deleted by a sync**; a missing book only ever means
@@ -292,12 +278,12 @@ it entirely. KOReader only notices these changes after it restarts.
 
 Turn on **Settings → Calibre** and every book you download is added to your Calibre
 library as soon as it lands, with the author, title, and - when the naming pass found
-them - the series and its number already filled in. Each one gets a tag (`Shelfwright`
-unless you change it), so `tags:Shelfwright` in Calibre's search bar lists them all.
+them - the series and its number already filled in. Each one gets a tag (`KoBookies`
+unless you change it), so `tags:KoBookies` in Calibre's search bar lists them all.
 
 This is the way to a Kobo, or any reader running its own software rather than
 KOReader. Plug the reader in by USB, and send the books from Calibre: Calibre knows the
-device, handles the format, and keeps track of what is on it. Shelfwright does not try
+device, handles the format, and keeps track of what is on it. KoBookies does not try
 to do that part itself.
 
 **Find Calibre** fills the settings in for you: it looks for `calibredb`, Calibre's
@@ -325,7 +311,7 @@ For a Kobo running its own software, there are two ways to get books onto it fro
   already on your computer, or switch on sending every download automatically while
   the Kobo is plugged in.
 
-Books go into a folder of their own on the Kobo (`Shelfwright` unless you change it),
+Books go into a folder of their own on the Kobo (`KoBookies` unless you change it),
 filed by author and series; the Kobo's library lists them all wherever they sit. Then
 **eject the Kobo** before unplugging it - that is when it adds the new books. Nothing is
 ever overwritten, and the Kobo's own files are never touched: this only copies books.
@@ -362,16 +348,12 @@ reading progress); its books folder on a Kobo is `/mnt/onboard`.
 
 ### Goodreads
 
-Every started book in the KOReader tab has a **📖** button. Press it and Shelfwright finds
+Every started book in the KOReader tab has a **📖** button. Press it and KoBookies finds
 the book on Goodreads, shows you what it will do, and - once you confirm - moves it to
 *Currently Reading* or *Read*, records how far through you are, and takes your rating.
 
-<div align="center">
-<img src="docs/screenshots/goodreads.png" alt="The Goodreads confirmation dialog" width="700">
-</div>
-
-Nothing has been written at the point in that picture. It has found the book, worked out
-what needs to change, and is waiting.
+Nothing is written when that dialog appears: it has found the book, worked out what
+needs to change, and is waiting for you.
 
 It asks which edition a book is only once and remembers the answer. Matching deliberately
 pushes down summaries, study guides, boxed sets and dramatised adaptations: they carry the
@@ -385,7 +367,7 @@ with an email address and password**, or with Amazon.
 
 **"Continue with Google" will not work.** Google refuses to sign in from a browser it
 detects as automated, and shows *"Couldn't sign you in - this browser or app may not be
-secure."* That is a deliberate protection on Google's side and Shelfwright does not try to
+secure."* That is a deliberate protection on Google's side and KoBookies does not try to
 get around it. If your Goodreads account was created through Google, use *Forgot password*
 on Goodreads once to set a password, and sign in with that from then on.
 
@@ -393,10 +375,6 @@ You are asked once. The sign-in is remembered, and afterwards everything happens
 window at all.
 
 ### Settings
-
-<div align="center">
-<img src="docs/screenshots/settings.png" alt="The settings panel" width="720">
-</div>
 
 Nine tabs: **Account** (domain and secret key), **Downloads** (where files go), **Names**
 (the AI tidying), **Library** (Dropbox), **KOReader** (your device), **Calibre** (adding
@@ -513,14 +491,14 @@ password.
 
 ## Supporting this
 
-### Please donate to Anna's Archive, not to me
+### Please donate to Anna's Archive, not to us
 
-Shelfwright does nothing on its own. Every book it finds comes from Anna's Archive, and
+KoBookies does nothing on its own. Every book it finds comes from Anna's Archive, and
 every byte it moves costs them servers, storage and bandwidth. If this app is useful to
 you, that is because *they* are useful to you - so send the money there.
 
 **[Their donation page is `/donate` on any current official mirror.](https://annas-archive.gl/donate)**
-A membership also buys the fast-download credits Shelfwright shows in its header, so it is
+A membership also buys the fast-download credits KoBookies shows in its header, so it is
 not charity in one direction.
 
 > [!WARNING]
@@ -539,24 +517,28 @@ That one is [at the top of this file](#please-buy-the-books), where it belongs.
 
 ## Disclaimer
 
-> **This project is not affiliated with, endorsed by, or connected to Anna's Archive.**
+> **This project is not affiliated with, endorsed by, or connected to Anna's Archive,
+> nor to Rakuten Kobo.** Kobo is a trademark of Rakuten Kobo Inc.; it is named here only
+> to say which e-readers this app can send books to.
 
-It is a personal open-source project that talks to their public site from my own computer,
-the same way a browser does. Nobody there has reviewed it, nobody there is aware of it,
-and any bug in it is mine - not theirs. Do not report Shelfwright's problems to them.
+It is an open-source project that talks to Anna's Archive's public site from your own
+computer, the same way a browser does. Nobody there has reviewed it, nobody there is
+aware of it, and any bug in it is ours - not theirs. Do not report KoBookies's problems
+to them, nor to Kobo.
 
-Shelfwright hosts, stores and distributes nothing. You bring your own accounts, and what
+KoBookies hosts, stores and distributes nothing. You bring your own accounts, and what
 you do with them is your business and your responsibility, under whatever laws apply where
 you are.
 
-**I do not condone or encourage copyright infringement.** This is a client: it automates
+**We do not condone or encourage copyright infringement.** This is a client: it automates
 clicks a person could make in a browser, against a site it does not run. Whether a given
 book is lawful for you to download depends on the book and on where you live, and that
 judgement is yours to make - which is the other half of why the top of this file asks you
 to buy the ones that matter.
 
-Written by a professional senior developer, with heavy use of AI coding tools. The
-architecture, the decisions and the review are mine; a good deal of the typing was not.
+The original Shelfwright was written with heavy use of AI coding tools, and so were the
+changes in this fork: the decisions and the review are the maintainers', much of the
+typing was not.
 
 ---
 
@@ -568,7 +550,7 @@ python -m pip install --require-hashes -r requirements-build.txt
 
 python webapp.py                 # run from source
 python -m pytest tests           # the tests: no network, no Calibre, no reader needed
-python build.py --setup          # -> dist/Shelfwright.exe AND dist/ShelfwrightSetup.exe
+python build.py --setup          # -> dist/KoBookies.exe AND dist/KoBookiesSetup.exe
 ```
 
 There is no `playwright install` step. Playwright is used only to drive the copy of
@@ -692,7 +674,7 @@ turn on name tidying).
 
 ## Issues and contributions
 
-This is a hobby project maintained by one person in their spare time. Nothing here is
+This is a hobby project maintained in spare time. Nothing here is
 promised, and there is no support commitment.
 
 **Bug reports are welcome**, and the useful ones say which version you are on and what you
@@ -704,10 +686,10 @@ report by far to be *"search suddenly returns nothing"*: the archive restyles it
 from time to time and the parser needs a nudge when it does.
 
 **Pull requests are welcome but not guaranteed a merge.** Open an issue before writing
-anything substantial, so nobody spends an evening on a direction I was not going to take.
+anything substantial, so nobody spends an evening on a direction the project was not going to take.
 
 **Out of scope:** finding or requesting particular books, anything about how Anna's
-Archive itself works, and anything that needs an account I would have to hold.
+Archive itself works, and anything that needs an account the maintainers would have to hold.
 
 For a security problem, use GitHub's **private vulnerability reporting** on this repository
 rather than a public issue.
@@ -716,7 +698,11 @@ rather than a public issue.
 
 ## License
 
-MIT - see [LICENSE](LICENSE). Do what you like with it.
+MIT - see [LICENSE](LICENSE). Do what you like with it, keeping the copyright notices.
+
+KoBookies is a fork of [Shelfwright](https://github.com/Shelfwright/shelfwright),
+copyright the Shelfwright contributors, also MIT; its notice is kept in
+[LICENSE](LICENSE) alongside this fork's, as the licence requires.
 
 The packaged `.exe` bundles Flask, requests, BeautifulSoup, paramiko and pywebview, each
 under its own licence. Paramiko is LGPL-2.1 and is linked statically by PyInstaller; the
@@ -726,5 +712,5 @@ a modified paramiko is `python build.py --setup` away.
 ---
 
 <div align="center">
-<sub>MIT licensed. Screenshots are of the app running against a live search.</sub>
+<sub>MIT licensed. A fork of Shelfwright, with thanks to its contributors.</sub>
 </div>

@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any
 
 LABEL = "KOBOeReader"
-DEFAULT_FOLDER = "Shelfwright"
+DEFAULT_FOLDER = "KoBookies"
 # what a Kobo opens itself; anything else would sit on it unseen
 FORMATS = {"epub", "kepub", "pdf", "mobi", "cbz", "cbr", "txt", "html", "htm", "rtf"}
 KEPUBIFY_NAMES = ("kepubify.exe", "kepubify", "kepubify-windows-64bit.exe",

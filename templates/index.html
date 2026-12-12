@@ -3,18 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Shelfwright</title>
+<title>KoBookies</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f766e'/%3E%3Cpath d='M6.5 10.5c3.2-1.6 6.4-1.6 9.5 0v13.2c-3.1-1.6-6.3-1.6-9.5 0z' fill='%23fff'/%3E%3Cpath d='M16 10.5c3.1-1.6 6.3-1.6 9.5 0v13.2c-3.2-1.6-6.4-1.6-9.5 0z' fill='%23d1fae5'/%3E%3Ccircle cx='24.5' cy='8' r='4' fill='%23f59e0b'/%3E%3Ccircle cx='23.3' cy='7' r='.8' fill='%2378350f'/%3E%3Ccircle cx='25.8' cy='8.9' r='.7' fill='%2378350f'/%3E%3C/svg%3E">
 <style>
   :root {
     --bg: #f6f6f4; --panel: #fff; --ink: #1b1b1a; --muted: #6b6b68;
-    --line: #e3e3df; --accent: #2563eb; --ok: #15803d; --bad: #b91c1c;
+    --line: #e3e3df; --accent: #0f766e; --ok: #15803d; --bad: #b91c1c;
+    --brand: #0f766e; --brand-2: #f59e0b;
     --warn: #a16207;
     --chip: #efefec; --shadow: 0 1px 2px rgba(0,0,0,.06), 0 4px 12px rgba(0,0,0,.04);
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #16161a; --panel: #1e1e23; --ink: #e8e8e6; --muted: #9a9a97;
-      --line: #2e2e35; --accent: #7aa2f7; --ok: #4ade80; --bad: #f87171;
+      --line: #2e2e35; --accent: #2dd4bf; --ok: #4ade80; --bad: #f87171;
+      --brand: #2dd4bf; --brand-2: #fbbf24;
       --warn: #fbbf24;
       --chip: #2a2a31; --shadow: 0 1px 2px rgba(0,0,0,.4);
     }
@@ -69,7 +72,11 @@
     font-size: 17px; margin: 0; letter-spacing: -.01em; font-weight: 650;
     display: flex; align-items: center; gap: 8px;
   }
-  h1::before { content: "📚"; font-size: 18px; }
+  h1::before {
+    content: ""; width: 24px; height: 24px; flex: none;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f766e'/%3E%3Cpath d='M6.5 10.5c3.2-1.6 6.4-1.6 9.5 0v13.2c-3.1-1.6-6.3-1.6-9.5 0z' fill='%23fff'/%3E%3Cpath d='M16 10.5c3.1-1.6 6.3-1.6 9.5 0v13.2c-3.2-1.6-6.4-1.6-9.5 0z' fill='%23d1fae5'/%3E%3Ccircle cx='24.5' cy='8' r='4' fill='%23f59e0b'/%3E%3Ccircle cx='23.3' cy='7' r='.8' fill='%2378350f'/%3E%3Ccircle cx='25.8' cy='8.9' r='.7' fill='%2378350f'/%3E%3C/svg%3E") center / contain no-repeat;
+  }
+  h1 .ko { color: var(--brand); }
   .grow { flex: 1; }
 
   /* connection state and quota as quiet pills, not loose text */
@@ -779,7 +786,7 @@
 <div class="wrap">
 
   <header>
-    <h1>Shelfwright</h1>
+    <h1><span><span class="ko">Ko</span>Bookies</span></h1>
     <span class="pill">
       <span class="dot" id="dot"></span>
       <span id="statusText">…</span>
@@ -1004,7 +1011,7 @@
           up by itself. Leave it empty and close Calibre while downloading.
         </p>
         <label for="calTag">Tag</label>
-        <input id="calTag" placeholder="Shelfwright">
+        <input id="calTag" placeholder="KoBookies">
       </div>
       <div class="withbtn" style="margin-top:10px">
         <span class="hint" style="margin:0" id="calWho"></span>
@@ -1034,7 +1041,7 @@
         </span>
       </label>
       <label for="koboFolder">Folder on the Kobo</label>
-      <input id="koboFolder" placeholder="Shelfwright">
+      <input id="koboFolder" placeholder="KoBookies">
       <p class="hint">Books are filed in it by author and series. The Kobo's own
         library lists them all wherever they sit.</p>
       <label class="toggle" for="koboKepub">
@@ -1330,7 +1337,7 @@
        <div class="shot">
          <label>Save files to</label>
          <div class="withbtn">
-           <input value="…\Shelfwright\downloads" readonly>
+           <input value="…\KoBookies\downloads" readonly>
            <button class="ghost" type="button">📁 Browse…</button>
          </div>
        </div>
@@ -1724,7 +1731,7 @@ function renderStatus() {
   if (!$("korKey").value) $("korKey").value = STATUS.koreader_key || "";
   $("koboAuto").checked = !!STATUS.kobo_auto;
   $("koboKepub").checked = !!STATUS.kobo_kepub;
-  if (!$("koboFolder").value) $("koboFolder").value = STATUS.kobo_folder ?? "Shelfwright";
+  if (!$("koboFolder").value) $("koboFolder").value = STATUS.kobo_folder ?? "KoBookies";
   if (!$("koboKepubify").value) $("koboKepubify").value = STATUS.kobo_kepubify || "";
   $("diagLog").checked = !!STATUS.diag_log;
   $("diagWhere").textContent = !STATUS.frozen
@@ -1736,7 +1743,7 @@ function renderStatus() {
   if (!$("calCmd").value) $("calCmd").value = STATUS.calibre_cmd || "";
   if (!$("calLib").value) $("calLib").value = STATUS.calibre_library || "";
   if (!$("calAuto").value) $("calAuto").value = STATUS.calibre_auto_add || "";
-  if (!$("calTag").value) $("calTag").value = STATUS.calibre_tag ?? "Shelfwright";
+  if (!$("calTag").value) $("calTag").value = STATUS.calibre_tag ?? "KoBookies";
   $("aiEnabled").checked = !!STATUS.ai_enabled;
   $("aiFields").setAttribute("aria-disabled", String(!STATUS.ai_enabled));
   $("connDot").className = "dot " +
@@ -1775,7 +1782,7 @@ function renderStatus() {
 async function api(path, body) {
   const res = await fetch(path, {
     method: body === undefined ? "GET" : "POST",
-    headers: {"Content-Type": "application/json", "X-Shelfwright-Token": TOKEN},
+    headers: {"Content-Type": "application/json", "X-KoBookies-Token": TOKEN},
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({error: "bad response from server"}));
@@ -1803,7 +1810,7 @@ function notifyDone() {
   toast(msg);
   try {
     if (window.Notification && Notification.permission === "granted") {
-      new Notification("Shelfwright", {body: msg});
+      new Notification("KoBookies", {body: msg});
     }
   } catch (e) { /* notifications are a nicety, never a failure */ }
 }

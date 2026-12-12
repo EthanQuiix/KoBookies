@@ -161,6 +161,18 @@ _user32 = ctypes.windll.user32 if sys.platform == "win32" else None
 SW_SHOW, SW_HIDE, SW_RESTORE = 5, 0, 9
 
 
+
+def powershell() -> str:
+    """
+    PowerShell by its full path. A bare "powershell" is looked up in the
+    program's own folder before System32, so a file planted beside the app
+    could stand in for it; the full path cannot be stood in for that way.
+    """
+    import os
+    full = (Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
+            / "WindowsPowerShell" / "v1.0" / "powershell.exe")
+    return str(full) if full.is_file() else "powershell"
+
 def _edge_pids() -> set[int]:
     """Every msedge process id right now, so a new browser can be spotted."""
     if sys.platform != "win32":
@@ -168,7 +180,7 @@ def _edge_pids() -> set[int]:
     import subprocess
     try:
         out = subprocess.run(
-            ["powershell", "-NoProfile", "-Command",
+            [powershell(), "-NoProfile", "-Command",
              "Get-Process msedge -ErrorAction SilentlyContinue | "
              "Select-Object -ExpandProperty Id"],
             capture_output=True, text=True, timeout=20,
@@ -869,12 +881,3 @@ class SlowDownloader:
                          should_cancel=self.should_cancel,
                          allow_window=self.show_window) as session:
             return session.fetch_book(md5, Path(out_dir), filename, on_progress)
-
-
-def suggested_name(download_name: str, md5: str, fallback_ext: str = "") -> str:
-    """A sensible filename when the mirror offers one of its own."""
-    name = (download_name or "").strip()
-    if name and "." in name:
-        return name
-    ext = (fallback_ext or "").lstrip(".")
-    return f"{md5}.{ext}" if ext else md5

@@ -106,6 +106,15 @@ def _page(title: str, body: str) -> bytes:
     ).encode("utf-8")
 
 
+def _chunks(handle: Any, size: int = 256 * 1024) -> Any:
+    """Yield a file in pieces, closing it however the response ends."""
+    try:
+        while chunk := handle.read(size):
+            yield chunk
+    finally:
+        handle.close()
+
+
 class ShareServer:
     """One share at a time; start() and stop() from any thread."""
 
@@ -242,13 +251,21 @@ class ShareServer:
             return reply("404 Not Found", _page("Not found", "<p>No such book.</p>"))
         book = share.books[int(index)]
         try:
-            data = book.path.read_bytes()
+            handle = open(book.path, "rb")       # noqa: SIM115 - closed by _chunks
+            size = book.path.stat().st_size
         except OSError:
             return reply("404 Not Found", _page("Not found",
                          "<p>That book is no longer on the computer.</p>"))
         ascii_name = book.name.encode("ascii", "replace").decode().replace('"', "'")
         if book.name not in share.taken:
             share.taken.append(book.name)
-        return reply("200 OK", data, book.kind, [(
-            "Content-Disposition",
-            f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(book.name)}")])
+        start_response("200 OK", headers + [
+            ("Content-Type", book.kind), ("Content-Length", str(size)),
+            ("Content-Disposition",
+             f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(book.name)}")])
+        if environ.get("REQUEST_METHOD") == "HEAD":
+            handle.close()
+            return [b""]
+        # streamed in pieces: a 100 MB PDF should not sit whole in memory,
+        # once per reader that asks for it
+        return _chunks(handle)

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Shelfwright - find a file on Anna's Archive and fetch it through the fast-download API.
+KoBookies - find a file on Anna's Archive and fetch it through the fast-download API.
 
 Flow:
   1. log in at https://<domain>/account/ with your secret key (POST field "key")
@@ -112,9 +112,12 @@ def load_config() -> dict[str, str]:
     if not isinstance(raw, dict):
         return {}
     cfg = secret_store.decrypt_config(raw)
-    if secret_store.has_plaintext(raw) and secret_store.available():
+    legacy = bool(secret_store.legacy_opened)
+    if (secret_store.has_plaintext(raw) or legacy) and secret_store.available():
         save_config(cfg)
-        print(f"  secrets in {CONFIG_PATH.name} are now encrypted")
+        secret_store.legacy_opened.clear()
+        print(f"  secrets in {CONFIG_PATH.name} are "
+              + ("re-encrypted for this version" if legacy else "now encrypted"))
     return cfg
 
 
@@ -1188,4 +1191,4 @@ if __name__ == "__main__":
         raise SystemExit(main())
     except KeyboardInterrupt:
         print("\naborted")
-        raise SystemExit(130)
+        raise SystemExit(130) from None

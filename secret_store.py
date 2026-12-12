@@ -33,7 +33,10 @@ PREFIX = "dpapi:v1:"
 MASK = "***"
 # not a secret: it only ties these blobs to this app, so another program
 # running as you cannot simply ask DPAPI to open them without knowing it
-_ENTROPY = b"Shelfwright config secrets v1"
+_ENTROPY = b"KoBookies config secrets v1"
+# what secrets were tied to before the rename: still opened, then re-encrypted
+# with _ENTROPY the next time config.json is written (see legacy_opened)
+_LEGACY_ENTROPY = (b"Shelfwright config secrets v1",)
 _MIN_REDACT = 6          # shorter values would blank ordinary words in a log
 
 # where secrets live in config.json ("kindle" is the old name of "koreader")
@@ -59,6 +62,8 @@ _known: set[str] = set()
 _known_lock = threading.Lock()
 # fields found encrypted but unreadable here (another account or computer)
 unreadable: set[str] = set()
+# set when a secret was opened with a legacy entropy, so it gets rewritten
+legacy_opened: set[str] = set()
 
 
 class SecretError(RuntimeError):
@@ -73,7 +78,7 @@ def available() -> bool:
     return sys.platform == "win32"
 
 
-def _dpapi(data: bytes, protect: bool) -> bytes:
+def _dpapi(data: bytes, protect: bool, entropy: bytes = _ENTROPY) -> bytes:
     import ctypes
     from ctypes import wintypes
 
@@ -96,7 +101,7 @@ def _dpapi(data: bytes, protect: bool) -> bytes:
     kernel32.LocalFree.restype = ctypes.c_void_p
 
     src, _keep1 = blob(data)
-    ent, _keep2 = blob(_ENTROPY)
+    ent, _keep2 = blob(entropy)
     out = Blob()
     CRYPTPROTECT_UI_FORBIDDEN = 0x1
     if not fn(ctypes.byref(src), None, ctypes.byref(ent), None, None,
@@ -109,8 +114,10 @@ def _dpapi(data: bytes, protect: bool) -> bytes:
 
 
 # swappable for tests and for platforms without DPAPI
-protect_bytes: Callable[[bytes], bytes] = lambda raw: _dpapi(raw, True)      # noqa: E731
-unprotect_bytes: Callable[[bytes], bytes] = lambda raw: _dpapi(raw, False)   # noqa: E731
+protect_bytes: Callable[[bytes], bytes] = lambda raw: _dpapi(raw, True)
+unprotect_bytes: Callable[[bytes], bytes] = lambda raw: _dpapi(raw, False)
+legacy_unprotect_bytes: list[Callable[[bytes], bytes]] = [
+    (lambda raw, e=e: _dpapi(raw, False, e)) for e in _LEGACY_ENTROPY]
 
 
 def is_protected(value: Any) -> bool:
@@ -125,11 +132,18 @@ def protect(value: str) -> str:
 def unprotect(value: str) -> str:
     try:
         raw = base64.b64decode(value[len(PREFIX):], validate=True)
-        plain = unprotect_bytes(raw).decode("utf-8")
     except Exception as exc:
         raise SecretError("cannot be decrypted with this Windows account") from exc
-    remember(plain)
-    return plain
+    for attempt, opener in enumerate([unprotect_bytes, *legacy_unprotect_bytes]):
+        try:
+            plain = opener(raw).decode("utf-8")
+        except Exception:
+            continue
+        if attempt:
+            legacy_opened.add(value[:24])
+        remember(plain)
+        return plain
+    raise SecretError("cannot be decrypted with this Windows account")
 
 
 # --------------------------------------------------------------------------- #

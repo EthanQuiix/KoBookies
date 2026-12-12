@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Build dist/ShelfwrightSetup.exe - the installer, with the app inside it.
+Build dist/KoBookiesSetup.exe - the installer, with the app inside it.
 
     python build.py            first, to make the app
     python build_installer.py  then, to wrap it
@@ -21,8 +21,8 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-APP_EXE = HERE / "dist" / "Shelfwright.exe"
-NAME = "ShelfwrightSetup"
+APP_EXE = HERE / "dist" / "KoBookies.exe"
+NAME = "KoBookiesSetup"
 
 
 def main() -> int:
@@ -40,7 +40,7 @@ def main() -> int:
             return 1
 
     # the app .exe rides along as data; installer.py unpacks it from payload/
-    staging = Path(tempfile.mkdtemp(prefix="aad-setup-"))
+    staging = Path(tempfile.mkdtemp(prefix="kobookies-setup-"))
     try:
         (staging / "payload").mkdir()
         shutil.copy2(APP_EXE, staging / "payload" / APP_EXE.name)

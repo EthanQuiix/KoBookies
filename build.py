@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-Build a single-file Shelfwright.exe that anyone can run without installing Python.
+Build a single-file KoBookies.exe that anyone can run without installing Python.
 
     python build.py                  app window, no console
     python build.py --console        keep the console window for debugging
-    python build.py --setup          and wrap it in dist/ShelfwrightSetup.exe
+    python build.py --setup          and wrap it in dist/KoBookiesSetup.exe
 
-Produces dist/Shelfwright.exe. Double-clicking it opens the app in
+Produces dist/KoBookies.exe. Double-clicking it opens the app in
 its own window - pywebview drawing the frame and Windows' built-in WebView2
 rendering the page. The .exe is fully self-contained: Python, Flask, requests,
 BeautifulSoup and the HTML template are all inside it.
@@ -28,7 +28,7 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-NAME = "Shelfwright"
+NAME = "KoBookies"
 
 # What the app cannot start without: webapp.py exits on the first of these that
 # is missing, and a windowed build has no console to say so in - it simply never

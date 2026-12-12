@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 TIMEOUT = 180            # a large PDF can take calibredb a while to read
-DEFAULT_TAG = "Shelfwright"
+DEFAULT_TAG = "KoBookies"
 EXE_NAMES = ("calibredb.exe", "calibredb")
 
 Runner = Callable[..., Any]

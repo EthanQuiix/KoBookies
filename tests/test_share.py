@@ -112,7 +112,7 @@ def test_through_the_app(monkeypatch, tmp_path):
     monkeypatch.setattr(webapp, "_share", LocalShare())
     monkeypatch.setitem(webapp._state, "kobo", {"kepub": False})
     webapp._jobs["sj"] = {"status": "done", "path": str(book), "title": "t"}
-    headers = {"Host": "127.0.0.1:8765", "X-Shelfwright-Token": webapp._guard["token"]}
+    headers = {"Host": "127.0.0.1:8765", "X-KoBookies-Token": webapp._guard["token"]}
     client = webapp.app.test_client()
     try:
         st = client.post("/api/share/start", json={"source": "session"},
@@ -123,3 +123,19 @@ def test_through_the_app(monkeypatch, tmp_path):
     finally:
         webapp._jobs.pop("sj", None)
         webapp._share.stop()
+
+
+def test_large_book_is_streamed(tmp_path):
+    big = tmp_path / "Big.pdf"
+    big.write_bytes(b"x" * (3 * 1024 * 1024 + 7))          # several chunks, odd tail
+    server = share_lib.ShareServer()
+    info = server.start([share_lib.Book(big, big.name)], minutes=1, host="127.0.0.1",
+                        port=0, allow_loopback=True)
+    try:
+        reply = get(info, f"/b/{info.code}/0/Big.pdf")
+        assert reply.content == big.read_bytes()
+        assert reply.headers["Content-Length"] == str(big.stat().st_size)
+        head = requests.head(f"{info.url}/b/{info.code}/0/Big.pdf", timeout=5)
+        assert head.status_code == 200 and head.content == b""
+    finally:
+        server.stop()

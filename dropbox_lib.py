@@ -30,7 +30,7 @@ import json
 import os
 import time
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any, Callable
 from urllib.parse import urlencode
 
 import requests
@@ -43,6 +43,9 @@ CONTENT = "https://content.dropboxapi.com"
 SIMPLE_LIMIT = 140 * 1024 * 1024
 CHUNK = 8 * 1024 * 1024
 TIMEOUT = 60
+# uploads: 20 s to connect, then up to 5 min with no answer - long enough for a
+# slow link, short enough that a dead connection cannot hang a download for ever
+UPLOAD_TIMEOUT = (20, 300)
 
 
 def local_name(remote_path: str) -> str:
@@ -271,7 +274,7 @@ class Dropbox:
                              "Content-Type": "application/octet-stream",
                              "Dropbox-API-Arg": _arg({"path": dest, "mode": "add",
                                                       "autorename": True, "mute": True})},
-                    data=fh, timeout=None,
+                    data=fh, timeout=UPLOAD_TIMEOUT,
                 )
             if on_progress:
                 on_progress(size, size)
@@ -289,7 +292,7 @@ class Dropbox:
                 headers={**self._headers(),
                          "Content-Type": "application/octet-stream",
                          "Dropbox-API-Arg": _arg({"close": False})},
-                data=first, timeout=None)
+                data=first, timeout=UPLOAD_TIMEOUT)
             session_id = self._check(resp, "the upload")["session_id"]
             sent += len(first)
             if on_progress:
@@ -306,7 +309,7 @@ class Dropbox:
                              "Dropbox-API-Arg": _arg({
                                  "cursor": {"session_id": session_id, "offset": sent},
                                  "close": False})},
-                    data=chunk, timeout=None)
+                    data=chunk, timeout=UPLOAD_TIMEOUT)
                 if resp.status_code != 200:
                     self._check(resp, "the upload")
                 sent += len(chunk)
@@ -321,7 +324,7 @@ class Dropbox:
                          "cursor": {"session_id": session_id, "offset": sent},
                          "commit": {"path": dest, "mode": "add",
                                     "autorename": True, "mute": True}})},
-            data=b"", timeout=None)
+            data=b"", timeout=UPLOAD_TIMEOUT)
         return self._check(resp, "the upload").get("path_display", dest)
 
 

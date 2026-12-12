@@ -28,7 +28,7 @@ if webview is not None:
     except ImportError:  # older releases, where these were bare constants
         FOLDER, OPEN = webview.FOLDER_DIALOG, webview.OPEN_DIALOG
 
-TITLE = "Shelfwright"
+TITLE = "KoBookies"
 SIZE = (1500, 950)          # roomy enough for a long queue beside the results
 MIN_SIZE = (900, 620)
 MARGIN = 80                 # leave the taskbar and a little desk showing

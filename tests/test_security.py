@@ -34,7 +34,7 @@ class TestRequestGuard:
 
     def test_own_page_post_with_token_is_allowed(self):
         assert check("POST", Origin="http://127.0.0.1:8765",
-                     **{"X-Shelfwright-Token": TOKEN}) is None
+                     **{"X-KoBookies-Token": TOKEN}) is None
 
     def test_localhost_name_is_allowed(self):
         assert check("GET", Host="localhost:8765") is None
@@ -43,7 +43,7 @@ class TestRequestGuard:
         assert check("POST") == "missing or wrong request token"
 
     def test_post_with_wrong_token_is_refused(self):
-        assert check("POST", **{"X-Shelfwright-Token": "guess"}) is not None
+        assert check("POST", **{"X-KoBookies-Token": "guess"}) is not None
 
     def test_rebinding_host_is_refused(self):
         assert check("GET", Host="evil.example:8765") == "unexpected Host header"
@@ -56,11 +56,11 @@ class TestRequestGuard:
 
     def test_foreign_origin_is_refused(self):
         assert check("POST", Origin="https://evil.example",
-                     **{"X-Shelfwright-Token": TOKEN}) == "unexpected Origin"
+                     **{"X-KoBookies-Token": TOKEN}) == "unexpected Origin"
 
     def test_null_origin_is_refused(self):
         assert check("POST", Origin="null",
-                     **{"X-Shelfwright-Token": TOKEN}) == "unexpected Origin"
+                     **{"X-KoBookies-Token": TOKEN}) == "unexpected Origin"
 
     def test_typed_address_counts_as_same_site(self):
         assert check("GET", **{"Sec-Fetch-Site": "none"}) is None

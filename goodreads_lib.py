@@ -214,7 +214,7 @@ def shelf_slug(display: str) -> str:
     mark, neither of which is part of the shelf's name.
     """
     text = (display or "")
-    text = text.replace("‎", "").replace("‏", "")   # direction marks
+    text = text.replace("\u200e", "").replace("\u200f", "")   # direction marks (LRM, RLM)
     text = re.sub(r"\s*\(\d+\)\s*$", "", text)                # the book count
     text = text.strip().lower()
     text = re.sub(r"[^a-z0-9]+", "-", text).strip("-")
@@ -991,7 +991,7 @@ class Goodreads:
             try:
                 year, month, day = (int(p) for p in value.split("-")[:3])
             except (TypeError, ValueError):
-                raise GoodreadsError(f"“{value}” is not a date I understand")
+                raise GoodreadsError(f"“{value}” is not a date I understand") from None
             for bit, chosen in (("Year", year), ("Month", month), ("Day", day)):
                 el = page.query_selector(f"select.{which}{bit}")
                 if el is None:

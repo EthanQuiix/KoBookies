@@ -159,3 +159,16 @@ def test_web_responses_never_carry_a_secret(monkeypatch):
             webapp.jsonify({"error": "failed with leaky-secret-value"}))
     assert "leaky-secret-value" not in reply.get_data(as_text=True)
     assert "***" in reply.get_data(as_text=True)
+
+
+def test_secrets_from_before_the_rename_are_rewrapped(fake_dpapi, config_file, monkeypatch):
+    # an old blob opens only with the legacy entropy; reading it re-encrypts it
+    monkeypatch.setattr(secret_store, "legacy_unprotect_bytes",
+                        [lambda b: b[1:] if b.startswith(b"L") else (_ for _ in ()).throw(OSError())])
+    import base64
+    old = secret_store.PREFIX + base64.b64encode(b"L" + b"pre-rename-secret").decode()
+    config_file.write_text(json.dumps({"key": old}))
+    assert core.load_config()["key"] == "pre-rename-secret"
+    rewritten = json.loads(config_file.read_text())["key"]
+    assert rewritten != old and secret_store.unprotect(rewritten) == "pre-rename-secret"
+    assert not secret_store.legacy_opened

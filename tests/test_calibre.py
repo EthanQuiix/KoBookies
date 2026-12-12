@@ -49,7 +49,7 @@ def test_add_passes_metadata_and_tag(setup):
     cmd = run.calls[0]
     assert cmd[:4] == [str(exe), "add", "--library-path", str(lib)]
     assert cmd[cmd.index("--series-index") + 1] == "4"
-    assert cmd[cmd.index("--tags") + 1] == "Shelfwright"
+    assert cmd[cmd.index("--tags") + 1] == "KoBookies"
     assert cmd[cmd.index("--languages") + 1] == "en"
     assert cmd[-2:] == ["--", str(book)]
 

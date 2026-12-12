@@ -37,7 +37,7 @@ def home(tmp_path, monkeypatch):
 def post(path, body=None):
     client = webapp.app.test_client()
     return client.post(path, json=body or {}, headers={
-        "Host": "127.0.0.1:8765", "X-Shelfwright-Token": webapp._guard["token"]})
+        "Host": "127.0.0.1:8765", "X-KoBookies-Token": webapp._guard["token"]})
 
 
 def test_request_lines_are_not_logged():
