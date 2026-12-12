@@ -128,7 +128,9 @@ class Installer(tk.Tk):
         tk.Label(self, justify="left", wraplength=430, fg="#555",
                  text="It will be installed into its own folder, which keeps its "
                       "settings, queue and log together. Copy that folder to another "
-                      "computer later and everything comes with it.").grid(
+                      "computer later and everything comes with it - except your keys "
+                      "and passwords, which are locked to this Windows account and "
+                      "have to be entered again there.").grid(
             row=1, column=0, columnspan=3, sticky="w", pady=(4, 14))
 
         tk.Label(self, text="Install into").grid(row=2, column=0, sticky="w")
@@ -147,7 +149,8 @@ class Installer(tk.Tk):
                         variable=self.launch).grid(
             row=5, column=0, columnspan=3, sticky="w")
 
-        tk.Label(self, text="Moving from another computer?", fg="#555").grid(
+        tk.Label(self, text="Moving from another computer? (keys and passwords will "
+                            "need entering again)", fg="#555").grid(
             row=6, column=0, columnspan=3, sticky="w", pady=(14, 0))
         self.settings = tk.StringVar(value="")
         row = tk.Frame(self)

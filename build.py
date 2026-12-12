@@ -91,6 +91,7 @@ def main() -> int:
         "--hidden-import", "desktop_lib",
         "--hidden-import", "local_guard",
         "--hidden-import", "calibre_lib",
+        "--hidden-import", "secret_store",
         "--hidden-import", "paramiko",
         "--noconfirm",
         "--clean",

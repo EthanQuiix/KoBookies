@@ -903,14 +903,14 @@
         </ol>
         <label for="dbxKey">App key</label>
         <div class="withbtn">
-          <input id="dbxKey" placeholder="paste the App key here">
+          <input id="dbxKey" type="password" autocomplete="off" placeholder="paste the App key here">
           <button class="ghost" id="dbxConnect" type="button">Connect…</button>
         </div>
         <div id="dbxCodeRow" hidden>
           <p class="hint">Dropbox opened in your browser. Approve it, then paste the
              code it shows you:</p>
           <div class="withbtn">
-            <input id="dbxCode" placeholder="paste the code from Dropbox">
+            <input id="dbxCode" type="password" autocomplete="off" placeholder="paste the code from Dropbox">
             <button class="primary" id="dbxDone" type="button">Finish</button>
           </div>
         </div>
@@ -1710,10 +1710,30 @@ function toast(text, kind, ms) {
 // central place to swap in a new status, so a login always announces itself
 // exactly once - whether it came from Save, from Browse, or from the poll that
 // watches the login the server kicked off at startup
+// Secrets are encrypted for one Windows account on one computer. A config.json
+// brought from elsewhere keeps its other settings, but those cannot be read
+// here - say which, once, so they get re-entered rather than silently missed.
+const SECRET_NAMES = {
+  "key": "Anna's Archive key", "ai.api_key": "Gemini key",
+  "dropbox.app_key": "Dropbox connection", "dropbox.refresh_token": "Dropbox connection",
+  "dropbox.access_token": "Dropbox connection",
+  "koreader.password": "reader password", "kindle.password": "reader password",
+};
+let secretsWarned = false;
+function warnUnreadableSecrets() {
+  const lost = [...new Set((STATUS.secrets_unreadable || [])
+    .map(f => SECRET_NAMES[f] || f))];
+  if (!lost.length || secretsWarned) return;
+  secretsWarned = true;
+  // the toast is one line: what to re-enter comes first, the why after
+  toast("Re-enter your " + lost.join(", ") + " (saved on another PC)", "err", 12000);
+}
+
 function applyStatus(next) {
   const wasLoggedIn = STATUS.logged_in;
   STATUS = next;
   renderStatus();
+  warnUnreadableSecrets();
   if (!wasLoggedIn && STATUS.logged_in) toast("Logged in as " + STATUS.domain);
 }
 
@@ -3718,6 +3738,7 @@ async function watchLogin() {
 
 setMode(false);   // single source of truth for which panel shows
 renderStatus();
+warnUnreadableSecrets();     // secrets from another computer need re-entering
 showSettingsPane("account");   // a pane has to be showing before it is opened
 syncAdvancedTab();             // developer mode stays out of the way
 if (STATUS.show_tutorial) openTutorial();

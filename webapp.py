@@ -43,6 +43,7 @@ import dropbox_lib
 import goodreads_lib
 import koreader_lib
 import local_guard
+import secret_store
 import slow_lib
 
 
@@ -76,6 +77,13 @@ def refuse_foreign_requests():
 
 @app.after_request
 def harden_response(reply):
+    # last line of defence: no secret ever goes back to the page, whatever
+    # route or error message it slipped into
+    if reply.mimetype == "application/json" and not reply.direct_passthrough:
+        text = reply.get_data(as_text=True)
+        clean = secret_store.redact_known(text)
+        if clean != text:
+            reply.set_data(clean)
     reply.headers.setdefault("X-Content-Type-Options", "nosniff")
     reply.headers.setdefault("X-Frame-Options", "DENY")
     reply.headers.setdefault("Referrer-Policy", "no-referrer")
@@ -669,6 +677,9 @@ def status_payload() -> dict[str, Any]:
         "koreader_root": (_state["koreader"] or {}).get("root") or koreader_lib.DEFAULT_ROOT,
         "koreader_count": len(_koreader_index["books"]),
         "koreader_error": _koreader_index["error"],
+        # secrets saved encrypted by another Windows account or computer (a
+        # config.json brought across): unusable here, so they must be re-entered
+        "secrets_unreadable": sorted(secret_store.unreadable),
         "dropbox_connected": dbx() is not None,
         "dropbox_account": (_state["dropbox"] or {}).get("account", ""),
         "library_count": len(_library["books"]),
@@ -1821,7 +1832,7 @@ def api_error(exc: Exception):
         # werkzeug's own wording is a paragraph; a toast wants a line
         return jsonify({"error": f"{exc.code} {exc.name} - {request.path}"}), exc.code
     app.logger.exception("%s failed", request.path)
-    return jsonify({"error": f"{type(exc).__name__}: {exc}"[:300]}), 500
+    return jsonify({"error": secret_store.redact(f"{type(exc).__name__}: {exc}")[:300]}), 500
 
 
 @app.post("/api/calibre/detect")
@@ -2678,6 +2689,12 @@ def setup_console() -> None:
                 stream.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
             except (AttributeError, ValueError):
                 pass
+        # whatever is printed or logged - tracebacks included - has any secret
+        # blanked on the way out
+        if sys.stdout is not None:
+            sys.stdout = secret_store.RedactingStream(sys.stdout)
+        if sys.stderr is not None:
+            sys.stderr = secret_store.RedactingStream(sys.stderr)
         return
 
     path = core.APP_DIR / "app.log"
@@ -2690,7 +2707,7 @@ def setup_console() -> None:
         return
     # both, unconditionally - whatever they point at now is the sink that
     # swallowed everything, so there is nothing worth keeping
-    sys.stdout = sys.stderr = log
+    sys.stdout = sys.stderr = secret_store.RedactingStream(log)
     print(f"\n=== started {time.strftime('%Y-%m-%d %H:%M:%S')} ===")
 
 
@@ -2730,7 +2747,8 @@ def main() -> int:
     p.add_argument("--host", default="127.0.0.1", help="bind address (default: localhost only)")
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--domain", help="override the site domain")
-    p.add_argument("--key", help="override the secret key")
+    p.add_argument("--key", help="override the secret key (visible to other programs "
+                                 "while it runs - prefer Settings)")
     p.add_argument("--out", help="download directory (default: your Downloads folder)")
     p.add_argument("--browser", action="store_true",
                    help="use your web browser instead of the app window")

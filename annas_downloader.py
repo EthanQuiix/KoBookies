@@ -37,6 +37,8 @@ try:
 except ImportError:  # pragma: no cover
     sys.exit("Missing dependencies. Run:  python -m pip install -r requirements.txt")
 
+import secret_store
+
 
 def app_dir() -> Path:
     """
@@ -94,20 +96,39 @@ KNOWN_EXTS = {
 # --------------------------------------------------------------------------- #
 
 def load_config() -> dict[str, str]:
-    if CONFIG_PATH.is_file():
-        try:
-            return json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError) as exc:
-            print(f"! could not read {CONFIG_PATH.name}: {exc}", file=sys.stderr)
-    return {}
+    """
+    The settings, with their secrets decrypted - in memory only.
+
+    A config.json written before secrets were encrypted is rewritten encrypted
+    the first time it is read, so no secret stays readable on disk.
+    """
+    if not CONFIG_PATH.is_file():
+        return {}
+    try:
+        raw = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError) as exc:
+        print(f"! could not read {CONFIG_PATH.name}: {exc}", file=sys.stderr)
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    cfg = secret_store.decrypt_config(raw)
+    if secret_store.has_plaintext(raw) and secret_store.available():
+        save_config(cfg)
+        print(f"  secrets in {CONFIG_PATH.name} are now encrypted")
+    return cfg
 
 
 def save_config(cfg: dict[str, str]) -> None:
-    CONFIG_PATH.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+    """Write the settings with every secret encrypted (see secret_store)."""
+    text = json.dumps(secret_store.encrypt_config(cfg), indent=2)
+    # written beside and swapped in, so a crash mid-write cannot leave half a file
+    tmp = CONFIG_PATH.with_name(CONFIG_PATH.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
     try:  # best effort on Windows; harmless if it fails
-        os.chmod(CONFIG_PATH, 0o600)
+        os.chmod(tmp, 0o600)
     except OSError:
         pass
+    os.replace(tmp, CONFIG_PATH)
     print(f"saved {CONFIG_PATH}")
 
 
@@ -153,6 +174,7 @@ def make_session() -> requests.Session:
 
 def login(session: requests.Session, domain: str, key: str, timeout: int) -> bool:
     """POST the secret key to /account/ and keep the session cookie."""
+    secret_store.remember(key)
     url = f"https://{domain}/account/"
     resp = session.post(
         url,
@@ -323,11 +345,20 @@ def enrich_counts(
 def fast_download(
     session: requests.Session, domain: str, md5: str, key: str, timeout: int
 ) -> dict[str, Any]:
-    resp = session.get(
-        f"https://{domain}/dyn/api/fast_download.json",
-        params={"md5": md5, "key": key},
-        timeout=timeout,
-    )
+    secret_store.remember(key)
+    try:
+        resp = session.get(
+            f"https://{domain}/dyn/api/fast_download.json",
+            params={"md5": md5, "key": key},
+            timeout=timeout,
+        )
+    except requests.RequestException as exc:
+        # the API takes the key in the URL, and requests puts the URL in its
+        # error text - which ends up on screen and in app.log. Re-raised with
+        # the key blanked, and without the original attached, so a traceback
+        # cannot print it either.
+        raise RuntimeError(
+            f"fast download request failed: {secret_store.redact(exc)}") from None
     try:
         data = resp.json()
     except ValueError:

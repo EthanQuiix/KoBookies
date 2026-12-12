@@ -74,7 +74,9 @@ Windows will warn you that it is from an unknown publisher, because it is not co
 The installer asks where to put the app - `%LOCALAPPDATA%\Programs\Shelfwright` unless
 you change it - and offers two tick boxes, both on by default: a Desktop shortcut, and
 starting the app when it finishes. There is also a **Bring settings…** box: point it at a
-`config.json` from another machine and you arrive with everything already set up.
+`config.json` from another machine and you arrive with everything already set up -
+except keys and passwords, which are encrypted for the Windows account that saved them
+(see [Your data](#your-data)). The app says which ones to enter again.
 
 Nothing goes in the registry and there is no uninstaller - deleting the folder removes
 the program, its settings and its downloads. (The Desktop shortcut lives outside that
@@ -453,6 +455,7 @@ password.
 | `goodreads_lib.py` | shelf and rating updates, and edition matching |
 | `calibre_lib.py` | adding downloads to your Calibre library |
 | `local_guard.py` | who may talk to the local server, and where the cover proxy may go |
+| `secret_store.py` | secrets encrypted at rest (DPAPI), and blanked in logs and errors |
 | `title_ai.py` | the optional Gemini naming pass |
 | `desktop_lib.py` | the native window |
 | `templates/index.html` | the entire front end, in one file |
@@ -555,7 +558,7 @@ Everything is kept in the app's own folder, beside the `.exe`:
 
 | File | What it holds |
 | --- | --- |
-| `config.json` | your keys and logins - **never share this** |
+| `config.json` | your settings, with keys and logins **encrypted** - still never share it |
 | `queue.json` | what is waiting to download |
 | `goodreads.json` | which Goodreads book each of yours is |
 | `browser-profile/`, `goodreads-profile/` | the browsers' saved sessions |
@@ -569,8 +572,27 @@ downloads (to Anna's Archive), your books (to Dropbox and your reader, if you se
 up), your shelf updates (to Goodreads, if you use it), and book titles (to Google, if you
 turn on name tidying).
 
-`config.json` is plain text. Anyone with your user account on this machine can read the
-keys in it, and it is the one file never to copy anywhere.
+**No secret is ever stored or shown in clear.**
+
+- **In `config.json`**, the Anna's Archive key, the Gemini key, the Dropbox app key and
+  token, and the reader's SSH password are encrypted with Windows DPAPI, tied to your
+  Windows account on this computer: they read as `dpapi:v1:…`. Nothing has to be typed
+  to unlock them - signing in to Windows does that - and anyone else, or the same file
+  on another computer, gets bytes they cannot use. A `config.json` from an older version
+  is encrypted the first time the app reads it. The rest of the file (domain, folders,
+  reader address) stays readable, so it can still be checked and edited by hand.
+- **Moving to another computer**: settings come across, secrets do not - the app lists
+  which ones to enter again.
+- **On screen and in `app.log`**: every secret the app knows is blanked to `***` in error
+  messages, the downloads panel and the log - including the key the fast-download API
+  takes in its URL, which an error message would otherwise repeat. Secret fields in
+  Settings are never filled back in, only replaced.
+- **Away from Windows** (running from source on Linux or macOS) there is no DPAPI, so
+  secrets are kept for the session only and never written to disk.
+- The `--key` option and the `AA_KEY` variable still work, but a command line can be
+  read by other programs while it runs - Settings is the safer place.
+- The browsers' saved sessions (`browser-profile/`, `goodreads-profile/`) are Edge
+  profiles, whose cookies Edge itself encrypts with the same Windows protection.
 
 ---
 
