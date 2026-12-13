@@ -1146,7 +1146,7 @@
     <div id="modalMsg"></div>
 
     <div class="modal-foot">
-      <span class="hint">Saved to config.json automatically.
+      <span class="hint">KoBookies <span id="appVersion"></span> &middot; Saved to config.json automatically.
         &middot; <a href="#" id="replayTut">Show the walkthrough again</a></span>
       <button class="primary" id="saveBtn">Save settings</button>
     </div>
@@ -1733,6 +1733,7 @@ function renderStatus() {
   $("koboKepub").checked = !!STATUS.kobo_kepub;
   if (!$("koboFolder").value) $("koboFolder").value = STATUS.kobo_folder ?? "KoBookies";
   if (!$("koboKepubify").value) $("koboKepubify").value = STATUS.kobo_kepubify || "";
+  $("appVersion").textContent = STATUS.version ? "v" + STATUS.version : "";
   $("diagLog").checked = !!STATUS.diag_log;
   $("diagWhere").textContent = !STATUS.frozen
     ? "Running from source: output goes to your terminal and nothing is written."

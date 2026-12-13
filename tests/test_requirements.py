@@ -69,3 +69,15 @@ def test_no_local_paths_leak_into_the_files():
     for filename in ("requirements.txt", "requirements-build.txt"):
         text = (ROOT / filename).read_text(encoding="utf-8")
         assert ":\\" not in text and ":/" not in text.replace("https:/", ""), filename
+
+
+def test_this_version_has_release_notes():
+    """The release workflow publishes this section; it must exist before tagging."""
+    import sys
+    sys.path.insert(0, str(ROOT))
+    import version
+    sys.path.insert(0, str(ROOT / "tools"))
+    import release_notes
+    assert "Kobo" in release_notes.section(version.__version__)
+    with pytest.raises(SystemExit):
+        release_notes.section("99.99.99")

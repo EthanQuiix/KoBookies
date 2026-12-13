@@ -47,6 +47,7 @@ import koreader_lib
 import local_guard
 import secret_store
 import share_lib
+from version import __version__
 import slow_lib
 
 
@@ -703,6 +704,7 @@ def status_payload() -> dict[str, Any]:
         "log_kept": LOG_PATH.is_file(),
         "log_path": str(LOG_PATH),
         "frozen": bool(getattr(sys, "frozen", False)),
+        "version": __version__,
         "dropbox_connected": dbx() is not None,
         "dropbox_account": (_state["dropbox"] or {}).get("account", ""),
         "library_count": len(_library["books"]),
@@ -3070,6 +3072,7 @@ def main() -> int:
     p.add_argument("--no-browser", action="store_true",
                    help="just serve - open no window and no browser")
     p.add_argument("--debug", action="store_true")
+    p.add_argument("--version", action="version", version=f"KoBookies {__version__}")
     p.add_argument("--pick-folder", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--pick-files", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--initial", default="", help=argparse.SUPPRESS)
@@ -3093,7 +3096,7 @@ def main() -> int:
     _guard["hosts"] = local_guard.allowed_hosts(args.host, port)
 
     url = f"http://{'127.0.0.1' if args.host == '0.0.0.0' else args.host}:{port}"
-    print(f"KoBookies  ->  {url}")
+    print(f"KoBookies {__version__}  ->  {url}")
     print(f"  domain: {_state['domain']}   key: {'set' if _state['key'] else 'NOT SET'}")
     print(f"  saving to: {Path(_state['out_dir']).resolve()}")
     if args.host != "127.0.0.1":

@@ -1,0 +1,100 @@
+# Builds, tests and publishes a release whenever a version tag (v1.2.3) is pushed.
+#
+# The .exe files are built here, on GitHub's machines, from the tagged source -
+# not on anyone's own computer - with dependencies installed only from the
+# hash-pinned requirements-build.txt. Third-party actions are pinned to a commit.
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write        # create the release and attach the files
+  id-token: write        # build provenance (public repository only, see below)
+  attestations: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # This repository uses SHA-256 object names, so it is fetched with plain
+      # git rather than actions/checkout.
+      - name: Check out the tagged source
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c http.extraheader="AUTHORIZATION: basic $auth" fetch -q --depth 1 \
+            "https://github.com/${GITHUB_REPOSITORY}" "+${GITHUB_REF}:${GITHUB_REF}"
+          git checkout -q "$GITHUB_REF"
+          git log -1 --format='%H %s'
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Tag must match the app's version
+        run: |
+          version=$(python -c "import version; print(version.__version__)")
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match version.py ($version)"
+            exit 1
+          fi
+          python tools/release_notes.py "$version" > notes.md
+
+      - name: Install the pinned, hash-checked dependencies
+        run: python -m pip install --require-hashes -r requirements-build.txt
+
+      - name: Run the tests
+        run: python -m pytest -q tests
+
+      - name: Build KoBookies.exe and KoBookiesSetup.exe
+        run: python build.py --setup
+
+      - name: Checksums
+        run: |
+          cd dist
+          sha256sum KoBookies.exe KoBookiesSetup.exe > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          {
+            echo
+            echo "### Checksums (SHA-256)"
+            echo
+            echo '```'
+            cat SHA256SUMS.txt
+            echo '```'
+            echo
+            echo "Windows will say the publisher is unknown: the files are not code-signed."
+            echo "Compare the checksum above with \`Get-FileHash <file>\` in PowerShell."
+          } >> ../notes.md
+
+      # GitHub only offers attestations on public repositories (or Enterprise);
+      # on a private one this step is skipped.
+      - name: Build provenance
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
+        with:
+          subject-path: |
+            dist/KoBookies.exe
+            dist/KoBookiesSetup.exe
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=""
+          case "$GITHUB_REF_NAME" in v0.*) pre="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" \
+            --title "KoBookies $GITHUB_REF_NAME" --notes-file notes.md $pre \
+            dist/KoBookies.exe dist/KoBookiesSetup.exe dist/SHA256SUMS.txt
