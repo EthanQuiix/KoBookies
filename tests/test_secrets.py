@@ -138,7 +138,9 @@ def test_redacting_stream():
     assert not hasattr(stream, "buffer")          # no raw way around it
 
 
-def test_fast_download_error_never_shows_the_key():
+def test_fast_download_error_never_shows_the_key(monkeypatch):
+    # the redaction itself, as it worked while the site was up
+    monkeypatch.setattr(core, "SOURCE_CLOSED", False)
     class Boom:
         def get(self, url, params=None, timeout=None):
             import requests

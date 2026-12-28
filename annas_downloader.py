@@ -73,6 +73,35 @@ def default_download_dir() -> Path:
 
 
 DEFAULT_DOMAIN = "annas-archive.pk"
+
+# Anna's Archive went offline on 16 December 2026 and its team expects it to stay
+# down. Its domains can now be bought by anyone, and a look-alike site is already
+# selling fake memberships, so whatever domain is set, nothing is sent there:
+# no search, no login, no key. Every function below that would reach the site
+# checks this first.
+SOURCE_CLOSED = True
+CLOSED_NOTICE = (
+    "Anna's Archive shut down on 16 December 2026, so search and downloads are "
+    "off. KoBookies no longer contacts it, whatever domain is set. Beware of "
+    "look-alike sites selling memberships: do not enter your key anywhere.")
+
+
+class SourceClosed(requests.RequestException):
+    """The site is gone; the request was never made.
+
+    A RequestException so that every caller already handling a failed request
+    reports this one the same way instead of crashing on it."""
+
+    def __init__(self) -> None:
+        super().__init__(CLOSED_NOTICE)
+
+
+def ensure_open() -> None:
+    """Raise SourceClosed before anything is sent to the old site."""
+    if SOURCE_CLOSED:
+        raise SourceClosed()
+
+
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/125.0 Safari/537.36"
@@ -178,6 +207,7 @@ def make_session() -> requests.Session:
 def login(session: requests.Session, domain: str, key: str, timeout: int) -> bool:
     """POST the secret key to /account/ and keep the session cookie."""
     secret_store.remember(key)
+    ensure_open()
     url = f"https://{domain}/account/"
     resp = session.post(
         url,
@@ -245,6 +275,7 @@ def search(
     sort: str | None,
     timeout: int,
 ) -> str:
+    ensure_open()
     params = search_params(query, ext=ext, lang=lang, content=content, sort=sort)
     resp = session.get(f"https://{domain}/search", params=params, timeout=timeout)
     resp.raise_for_status()
@@ -272,6 +303,7 @@ def account_quota(
 
     Returns None when not logged in or the page has changed shape.
     """
+    ensure_open()
     resp = session.get(f"https://{domain}/account/", timeout=timeout)
     resp.raise_for_status()
     if 'name="key"' in resp.text:          # still the login form: not logged in
@@ -309,6 +341,7 @@ def fetch_inline_info(
     call the page makes; the odd Accept header is what the site keys its CDN
     cache on.
     """
+    ensure_open()
     resp = session.get(
         f"https://{domain}/dyn/md5/inline_info/{md5}",
         headers={"Accept": "text/css"},
@@ -349,6 +382,7 @@ def fast_download(
     session: requests.Session, domain: str, md5: str, key: str, timeout: int
 ) -> dict[str, Any]:
     secret_store.remember(key)
+    ensure_open()
     try:
         resp = session.get(
             f"https://{domain}/dyn/api/fast_download.json",
@@ -1084,6 +1118,9 @@ def main(argv: list[str] | None = None) -> int:
             pass
 
     args = build_parser().parse_args(argv)
+
+    if SOURCE_CLOSED:
+        return fail(CLOSED_NOTICE)
 
     if args.configure:
         configure()

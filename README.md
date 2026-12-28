@@ -6,13 +6,23 @@
 
 **Find a book, name it properly, and get it onto your reader - Kobo included.**
 
-Search Anna's Archive, download what you pick, give the files sensible names, file them
-into author and series folders, and send them where you read: a Kobo over USB or WiFi,
-Calibre, KOReader, or Dropbox - then push what you have read back to Goodreads.
+Give your books sensible names, file them into author and series folders, and send them
+where you read: a Kobo over USB or WiFi, Calibre, KOReader, or Dropbox - then push what
+you have read back to Goodreads.
 
 <sub>Windows · MIT licensed · runs entirely on your own computer · no logs</sub>
 
 </div>
+
+> [!CAUTION]
+> **Anna's Archive shut down on 16 December 2026**, and its team does not expect it to
+> come back. Since **KoBookies 0.1.1**, search and downloads are switched off and the app
+> no longer contacts any Anna's Archive domain, whatever is set in Settings: those domains
+> can now be bought by anyone, and a look-alike site is already selling fake
+> memberships. **Do not enter your key or pay on any site claiming to be Anna's Archive.**
+>
+> Everything else keeps working: Kobo by USB and over WiFi, Calibre, KOReader, the
+> Dropbox library and Goodreads. If you are on 0.1.0, update.
 
 ---
 
@@ -491,23 +501,12 @@ password.
 
 ## Supporting this
 
-### Please donate to Anna's Archive, not to us
+### Anna's Archive
 
-KoBookies does nothing on its own. Every book it finds comes from Anna's Archive, and
-every byte it moves costs them servers, storage and bandwidth. If this app is useful to
-you, that is because *they* are useful to you - so send the money there.
-
-**[Their donation page is `/donate` on any current official mirror.](https://annas-archive.gl/donate)**
-A membership also buys the fast-download credits KoBookies shows in its header, so it is
-not charity in one direction.
-
-> [!WARNING]
-> **Check the FAQ before you pay anyone.** Anna's Archive changes domains often, and the
-> project publicly names several lookalikes as impostors that steal donations. At the time
-> of writing their official mirrors are `annas-archive.gl`, `annas-archive.pk` and
-> `annas-archive.gd`, and `annas-archive.su`, `.io` and `.is` are listed by the project
-> itself as fraudulent. Take the live list from
-> [their FAQ](https://annas-archive.gl/faq) rather than trusting a link in this README.
+Anna's Archive has shut down (see the top of this file). Earlier versions of this README
+linked to its donation page; those links are gone because its domains may now belong to
+someone else. Anyone claiming to be Anna's Archive without a message signed with the
+project's public key is not.
 
 ### And buy the books
 
@@ -643,10 +642,12 @@ computer either - no record of what you searched, looked at or downloaded.
 
 Run from source and output goes to your terminal; nothing is written to disk.
 
-Everything stays on your computer. The only things sent anywhere are your searches and
-downloads (to Anna's Archive), your books (to Dropbox and your reader, if you set those
-up), your shelf updates (to Goodreads, if you use it), and book titles (to Google, if you
-turn on name tidying).
+Everything stays on your computer. The only things sent anywhere are your books (to
+Dropbox and your reader, if you set those up), your shelf updates (to Goodreads, if you
+use it), book titles (to Google, if you turn on name tidying), and - only if you turn it
+on in **Settings → Privacy**, or press *Check now* - one request to GitHub's public list
+of releases to see whether a newer KoBookies exists. That check sends no identifier,
+downloads nothing and installs nothing. Nothing goes to Anna's Archive any more.
 
 **No secret is ever stored or shown in clear.**
 

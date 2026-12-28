@@ -3,6 +3,34 @@
 What changed in each version of KoBookies. The release workflow publishes the section of
 the version being released as its release notes.
 
+## [0.1.1] - 2026-12-28
+
+Security update. **Anna's Archive shut down on 16 December 2026**; please update from
+0.1.0.
+
+### Security
+
+- KoBookies no longer contacts Anna's Archive at all - no search, no sign-in, no key sent,
+  no browser window - whatever domain is set. Its domains can now be bought by anyone and
+  a look-alike site is selling fake memberships, so 0.1.0 could have sent your searches
+  and key to whoever holds the address next.
+- The donation and mirror links to Anna's Archive domains are removed from the README.
+
+### Changed
+
+- Search and downloads are switched off, with a notice saying why and a warning about
+  look-alike sites. Everything else keeps working: Kobo by USB and over WiFi, Calibre,
+  KOReader, the Dropbox library and Goodreads.
+- A button to forget the Anna's Archive key, which is of no use any more.
+- The first-launch walkthrough, which was about the account and the first search, is no
+  longer shown.
+
+### Added
+
+- **Check for a new version** (Settings → Privacy), off by default: one request to
+  GitHub's public list of releases, at launch or when you press *Check now*. It only says
+  that a new version exists and links to it - nothing is downloaded or installed.
+
 ## [0.1.0] - 2026-12-13
 
 First release of KoBookies, a fork of

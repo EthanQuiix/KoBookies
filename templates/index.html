@@ -744,6 +744,22 @@
   }
   .buyem strong { color: var(--ink); font-weight: 600; }
   .buyem-icon { font-size: 15px; line-height: 1.4; }
+  /* Not quiet on purpose: the one thing the app was built around has gone, and
+     a look-alike site is after people's keys. */
+  .notice {
+    display: flex; gap: 10px; align-items: flex-start;
+    margin: -6px 0 14px; padding: 12px 14px; border-radius: 10px;
+    font-size: 13px; line-height: 1.55; color: var(--ink);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+  .notice.warn {
+    background: color-mix(in srgb, var(--warn) 12%, transparent);
+    border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+  }
+  .notice p { margin: 0 0 6px; }
+  .notice p:last-child { margin-bottom: 0; }
+  .notice a { color: var(--accent); font-weight: 600; }
   .jobs h2 { display: flex; align-items: center; gap: 8px; }
   .qitem { display: flex; align-items: center; gap: 10px; padding: 9px 12px; margin-bottom: 6px; }
   .qitem .name { flex: 1; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -804,6 +820,26 @@
     to close is a thing that has interrupted you, and this is worth saying
     without nagging anyone about it.
   -->
+  <div class="notice warn" id="closedNotice" role="status" hidden>
+    <span class="buyem-icon" aria-hidden="true">⚠️</span>
+    <div>
+      <p><strong>Anna's Archive has shut down</strong> (16 December 2026), so search and
+        downloads are off. KoBookies no longer contacts it, whatever domain is set.
+        <strong>Beware of look-alike sites selling memberships: do not enter your key
+        anywhere.</strong></p>
+      <p class="hint" style="margin-top:0">Still working: sending books to your
+        Kobo by USB or over WiFi, Calibre, KOReader, the Dropbox library and
+        Goodreads.</p>
+      <p><button class="ghost danger" id="forgetKeyBtn" type="button" hidden>🔑 Forget my Anna's Archive key</button></p>
+    </div>
+  </div>
+
+  <div class="notice" id="updateNotice" role="status" hidden>
+    <span class="buyem-icon" aria-hidden="true">🎉</span>
+    <div><p><strong id="updateText"></strong>
+      <a id="updateLink" href="#" target="_blank" rel="noreferrer">See the release</a></p></div>
+  </div>
+
   <p class="buyem">
     <span class="buyem-icon" aria-hidden="true">📚</span>
     <span><strong>Buy the books you love.</strong> A book is a year of somebody's life,
@@ -1089,12 +1125,14 @@
       <h3><span class="gi">🔒</span> Privacy</h3>
       <p class="hint" style="margin-top:0">
         <strong>Nothing goes to the makers of this app.</strong> There is no server
-        of ours, no analytics and no update check. Everything below stays on this
-        computer, except what goes to the services you set up yourself.
+        of ours and no analytics, and the update check below is off unless you
+        turn it on. Everything below stays on this computer, except what goes to
+        the services you set up yourself.
       </p>
       <ul class="tight hint">
-        <li><strong>Searches and downloads</strong> go to Anna's Archive;
-            <strong>books</strong> to Dropbox, Calibre or your reader if you set
+        <li><strong>Nothing</strong> goes to Anna's Archive any more: it has shut
+            down, and the app no longer contacts it.
+            <strong>Books</strong> go to Dropbox, Calibre or your reader if you set
             them up; <strong>reading progress</strong> to Goodreads only when you
             press 📖; <strong>book titles</strong> to Google only with AI names on.</li>
         <li><strong>Kept here:</strong> your settings (keys and passwords
@@ -1114,6 +1152,21 @@
         </span>
       </label>
       <p class="hint" id="diagWhere"></p>
+
+      <label class="toggle" for="updCheck" style="margin-top:14px">
+        <input type="checkbox" id="updCheck">
+        <span class="tg"></span>
+        <span class="tgtext">
+          <strong>Check for a new version at launch</strong>
+          <em>Asks GitHub's public list of releases, once per launch. GitHub sees
+              your IP address; nothing else is sent, and nothing is downloaded or
+              installed for you.</em>
+        </span>
+      </label>
+      <div class="withbtn">
+        <span class="hint" style="margin:0" id="updWhere"></span>
+        <button class="ghost" id="updNowBtn" type="button">🔄 Check now</button>
+      </div>
 
       <div class="withbtn" style="margin-top:12px">
         <span class="hint" style="margin:0">Removes the queue and download list,
@@ -1673,7 +1726,9 @@ function renderStatus() {
   d.className = "dot " + (STATUS.logged_in ? "on" : (STATUS.login_error ? "off" : ""));
   // an account is optional, so "no key" is a choice rather than a fault: it
   // only decides which lane a download takes
-  t.textContent = STATUS.domain + (
+  if (STATUS.source_closed) d.className = "dot off";
+  t.textContent = STATUS.source_closed ? "Anna's Archive closed · search off"
+  : STATUS.domain + (
     STATUS.logged_in
       ? (STATUS.mode === "slow" ? " · signed in · slow downloads" : " · logged in")
     : !STATUS.has_key
@@ -1763,7 +1818,7 @@ function renderStatus() {
   // searching needs a working account, so keep it shut until login succeeds
   // searching needs no account at all, and neither do slow downloads - the only
   // thing an account buys is the fast lane, so nothing here is gated on it
-  const usable = STATUS.logged_in || STATUS.slow_ready;
+  const usable = !STATUS.source_closed && (STATUS.logged_in || STATUS.slow_ready);
   ["q", "sort", "perPage", "altCount", "searchBtn"]
     .forEach(id => $(id).disabled = !usable);
   // the two multi-pickers are buttons of our own, not <select>s
@@ -1774,10 +1829,32 @@ function renderStatus() {
   $("batchBtn").disabled = !usable;
   $("q").placeholder = usable
     ? "Search by file name, title, author, ISBN…"
+    : STATUS.source_closed ? "Search is off: Anna's Archive has shut down"
     : (pending ? "Logging in…" : "Set up an account in ⚙ Settings");
-  if ((!STATUS.has_key || STATUS.login_error) && !STATUS.show_tutorial)
+  if ((!STATUS.has_key || STATUS.login_error) && !STATUS.show_tutorial
+      && !STATUS.source_closed)
     $("settings").classList.add("open");
-  $("batchBtn").disabled = !(STATUS.logged_in || STATUS.slow_ready);
+  $("batchBtn").disabled = !usable;
+  renderNotices();
+}
+
+function renderNotices() {
+  $("closedNotice").hidden = !STATUS.source_closed;
+  $("forgetKeyBtn").hidden = !(STATUS.source_closed && STATUS.has_key);
+  const u = STATUS.update || {};
+  $("updateNotice").hidden = !u.newer;
+  if (u.newer) {
+    $("updateText").textContent = "KoBookies " + u.latest + " is out (you have " +
+      STATUS.version + ").";
+    // the server builds this from a checked version number; refuse anything else
+    $("updateLink").href = /^https:\/\/github\.com\/EthanQuiix\/KoBookies\/releases\/tag\/v?\d+\.\d+\.\d+$/
+      .test(u.url || "") ? u.url : "https://github.com/EthanQuiix/KoBookies/releases";
+  }
+  $("updCheck").checked = !!STATUS.update_check;
+  $("updWhere").textContent = !u.checked ? "Not checked yet."
+    : u.error ? "Could not check: " + u.error + "."
+    : u.newer ? "Version " + u.latest + " is available."
+    : "You have the latest version (" + STATUS.version + ").";
 }
 
 async function api(path, body) {
@@ -1982,6 +2059,32 @@ $("shareStop").onclick = async () => {
 };
 
 // ---------- privacy ----------
+$("updCheck").onchange = async () => {
+  try {
+    applyStatus(await api("/api/update/settings", {on: $("updCheck").checked}));
+  } catch (e) {
+    $("updCheck").checked = !!STATUS.update_check;
+    modalMessage(e.message, "err");
+  }
+};
+
+$("updNowBtn").onclick = async () => {
+  const btn = $("updNowBtn");
+  btn.disabled = true;
+  try { applyStatus(await api("/api/update/check", {})); }
+  catch (e) { modalMessage(e.message, "err"); }
+  finally { btn.disabled = false; }
+};
+
+$("forgetKeyBtn").onclick = async () => {
+  if (!confirm("Forget your Anna's Archive key?\n\nIt is removed from this " +
+               "computer. It is of no use now the site has shut down.")) return;
+  try {
+    applyStatus(await api("/api/logout", {}));
+    toast("Key forgotten");
+  } catch (e) { toast(e.message, "err"); }
+};
+
 $("diagLog").onchange = async () => {
   try {
     applyStatus(await api("/api/privacy/log", {on: $("diagLog").checked}));
@@ -4000,6 +4103,11 @@ warnUnreadableSecrets();     // secrets from another computer need re-entering
 showSettingsPane("account");   // a pane has to be showing before it is opened
 syncAdvancedTab();             // developer mode stays out of the way
 if (STATUS.show_tutorial) openTutorial();
+// the launch check runs on a background thread; pick up its answer once it is in
+if (STATUS.update_check && !(STATUS.update || {}).checked)
+  setTimeout(async () => {
+    try { applyStatus(await api("/api/status")); } catch (e) { /* next launch */ }
+  }, 6000);
 watchLogin();
 poll();
 </script>

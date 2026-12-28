@@ -47,6 +47,7 @@ import koreader_lib
 import local_guard
 import secret_store
 import share_lib
+import update_check
 from version import __version__
 import slow_lib
 
@@ -81,7 +82,15 @@ def refuse_foreign_requests():
                                     _guard["hosts"], _guard["token"])
     if why:
         return jsonify({"error": f"refused: {why}"}), 403
+    if core.SOURCE_CLOSED and request.path in SOURCE_ROUTES:
+        return jsonify({"error": core.CLOSED_NOTICE, "source_closed": True}), 410
     return None
+
+
+# What needed Anna's Archive. Refused outright while it is closed (see
+# core.SOURCE_CLOSED), before any of it gets near a session or a browser.
+SOURCE_ROUTES = frozenset({"/api/search", "/api/download", "/api/queue/start",
+                           "/api/batch", "/api/jobs/retry", "/api/quota"})
 
 
 @app.after_request
@@ -124,6 +133,8 @@ _state: dict[str, Any] = {
     "calibre": None,        # {enabled, calibredb, library, auto_add, tag}
     "diag_log": False,      # keep app.log - off unless asked for, to report a bug
     "kobo": None,           # {auto, folder, kepub, kepubify} - Kobo over USB
+    "update_check": False,  # ask GitHub for a newer version at launch - opt-in
+    "update": None,         # the last answer, see update_check.check
 }
 _dbx: dropbox_lib.Dropbox | None = None
 _kor: koreader_lib.KOReader | None = None
@@ -227,6 +238,7 @@ def persist_config() -> None:
     cfg["diag_log"] = bool(_state["diag_log"])
     if _state["kobo"] is not None:
         cfg["kobo"] = _state["kobo"]
+    cfg["update_check"] = bool(_state["update_check"])
     core.save_config(cfg)
 
 
@@ -330,8 +342,13 @@ def bootstrap_state(args: argparse.Namespace) -> None:
     _state["calibre"] = cfg.get("calibre")
     _state["diag_log"] = bool(cfg.get("diag_log"))
     _state["kobo"] = cfg.get("kobo")
-    # no config file yet means nobody has ever set this up - walk them through it
-    _state["show_tutorial"] = not core.CONFIG_PATH.is_file() and not cfg.get("tutorial_seen")
+    _state["update_check"] = bool(cfg.get("update_check"))
+    # no config file yet means nobody has ever set this up - walk them through it.
+    # The walkthrough is about the account and the first search, neither of
+    # which exists while the archive is closed.
+    _state["show_tutorial"] = (not core.CONFIG_PATH.is_file()
+                               and not cfg.get("tutorial_seen")
+                               and not core.SOURCE_CLOSED)
     load_queue()
 
 
@@ -380,6 +397,8 @@ def search_html(session, query: str, ext: Filter = None, lang: Filter = None,
 
 def friendly_error(exc: Exception) -> str:
     """Turn a urllib3 wall of text into one line that says what to actually do."""
+    if isinstance(exc, core.SourceClosed):
+        return core.CLOSED_NOTICE
     text = str(exc)
     domain = _state["domain"]
     if "NameResolutionError" in text or "getaddrinfo failed" in text:
@@ -403,7 +422,7 @@ def ensure_session(force_login: bool = False) -> core.requests.Session:
             force_login = True
         session = _state["session"]
 
-    if force_login and _state["key"]:
+    if force_login and _state["key"] and not core.SOURCE_CLOSED:
         try:
             _state["logged_in"] = core.login(
                 session, _state["domain"], _state["key"], TIMEOUT
@@ -705,6 +724,10 @@ def status_payload() -> dict[str, Any]:
         "log_path": str(LOG_PATH),
         "frozen": bool(getattr(sys, "frozen", False)),
         "version": __version__,
+        "source_closed": core.SOURCE_CLOSED,
+        "source_notice": core.CLOSED_NOTICE if core.SOURCE_CLOSED else "",
+        "update_check": bool(_state["update_check"]),
+        "update": _state["update"],
         "dropbox_connected": dbx() is not None,
         "dropbox_account": (_state["dropbox"] or {}).get("account", ""),
         "library_count": len(_library["books"]),
@@ -1899,6 +1922,26 @@ def api_privacy_log():
     return jsonify(status_payload())
 
 
+def run_update_check() -> None:
+    """Ask GitHub once; the page picks the answer up from the status."""
+    _state["update"] = update_check.check(__version__)
+
+
+@app.post("/api/update/settings")
+def api_update_settings():
+    """The switch for checking at launch. Off by default: see update_check."""
+    _state["update_check"] = bool((request.get_json(silent=True) or {}).get("on"))
+    persist_config()
+    return jsonify(status_payload())
+
+
+@app.post("/api/update/check")
+def api_update_check():
+    """Check now, because it was asked for - whether or not the switch is on."""
+    run_update_check()
+    return jsonify(status_payload())
+
+
 def _remove(path: Path) -> bool:
     """Delete a file or folder; False if something (usually Edge) still holds it."""
     import shutil
@@ -2597,6 +2640,8 @@ def _slow_fetch(job: dict[str, Any], result: core.Result) -> Path:
     Slower by a long way, and it may want a captcha solved - but it costs no
     credit and needs no account at all.
     """
+    # before the semaphore, which nothing would release if this raised later
+    core.ensure_open()
     job["mode"] = "slow"
     job["status"] = "downloading"
     started = time.monotonic()
@@ -3097,7 +3142,10 @@ def main() -> int:
 
     url = f"http://{'127.0.0.1' if args.host == '0.0.0.0' else args.host}:{port}"
     print(f"KoBookies {__version__}  ->  {url}")
-    print(f"  domain: {_state['domain']}   key: {'set' if _state['key'] else 'NOT SET'}")
+    if core.SOURCE_CLOSED:
+        print("  Anna's Archive has shut down: search and downloads are off")
+    else:
+        print(f"  domain: {_state['domain']}   key: {'set' if _state['key'] else 'NOT SET'}")
     print(f"  saving to: {Path(_state['out_dir']).resolve()}")
     if args.host != "127.0.0.1":
         print("  ! bound to a non-local address - your secret key is reachable "
@@ -3105,10 +3153,14 @@ def main() -> int:
 
     # log in straight away when a key is already configured, on a background
     # thread so a slow or unreachable site cannot hold up the server starting
-    if _state["key"]:
+    if core.SOURCE_CLOSED:
+        pass
+    elif _state["key"]:
         threading.Thread(target=_startup_login, daemon=True).start()
     else:
         print("  no key configured - set one in the Settings panel")
+    if _state["update_check"]:
+        threading.Thread(target=run_update_check, daemon=True).start()
 
     def serve() -> None:
         app.run(host=args.host, port=port, debug=args.debug, use_reloader=False)
